@@ -14,11 +14,11 @@
 #define sms_clock_khz sms_clock_pal_khz
 #endif
 
-#define pixels_in_scanline 300 //250 //256 
+#define pixels_in_scanline 320 /// 300 //250 //256 
 
 
-#define sms_v_lines_to_skip_pal 45 //8 //89
-#define sms_v_lines_to_skip_ntsc 18 //"ntsc" mode on a pal sms???
+#define sms_v_lines_to_skip_pal 44 /// 45 
+#define sms_v_lines_to_skip_ntsc  16 //"ntsc" mode on a pal sms???
 
 #ifdef VIDEO_MODE_NTSC
 #define sms_v_lines_to_skip sms_v_lines_to_skip_ntsc
@@ -30,14 +30,17 @@
 #define sms_v_lines_to_skip sms_v_lines_to_skip_ntsc
 #endif
 
-#define sms_pixel_width 256 //256 //256
-#define sms_pixel_height 192 //190 //192
+#define sms_pixel_width 320 /// 256 //256 //256
+#define sms_pixel_height 240 /// 192 //190 //192
+
+#define scanlines_in_active_area  (sms_pixel_height + sms_v_lines_to_skip)   ////  + 24)  //300 //190 //193  
+
+
+
+
 //#define sms_pixel_x_offset 370 
-#define sms_pixel_x_offset_dvi 37 
+#define sms_pixel_x_offset_dvi 0 /// 37 
 
-
-
-#define scanlines_in_active_area  (sms_pixel_height + sms_v_lines_to_skip + 24) //300 //190 //193  
 
 
 #ifndef DVI_VERTICAL_REPEAT_SMS
