@@ -8,8 +8,8 @@ waitforvsync:
     set x 28
 
 vsyncdelaywait:
-    nop [21]
-    jmp x-- vsyncdelaywait [21]
+    nop [25]
+    jmp x-- vsyncdelaywait [25]
 
     ; 22 * 29 = 638 cycles @66.5MHz ~ 9.5us (Not updated for sms)
     ; significantly longer than typical 6us downcycle.

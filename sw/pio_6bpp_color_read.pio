@@ -8,7 +8,7 @@
 entry_point:
     mov x y ;[31]   ; get "y" pixels also delay about another 2 px for some reason
 
-    wait 1 irq 0 ;[4] ;wait for hsync signal on irq 0
+    wait 1 irq 0 [9] ;wait for hsync signal on irq 0
 
     set pins 0 ; stop draining to gnd
 
@@ -49,7 +49,7 @@ skip_pixel_loop:
 
     in y 23  side 0b001   
 
-    wait 1 irq 1  side 0b001  
+    wait 1 irq 1 side 0b001  
     
     ;set pins 0 [1] side 0b001 ; stop draining to gnd    
     ;nop [3]  side 0b001     ; 0b110 ; 0b001 channel 1
@@ -60,7 +60,7 @@ skip_pixel_loop:
     ;settle
     nop [3]  side 0b010    ; 0b101 ; 0b010 channel 2  
     nop [3]  side 0b010    ; 0b101 ; 0b010 channel 2  
-    ;nop [0]  side 0b010    ; 0b101 ; 0b010 channel 2 
+    ;nop [2]  side 0b010    ; 0b101 ; 0b010 channel 2 
     ;nop [0]  side 0b010    ; 0b101 ; 0b010 channel 2   
 
 
@@ -69,7 +69,7 @@ skip_pixel_loop:
     ;settle
     nop [3]   side 0b100    ; 0b011 ; 0b100 channel 3 
     nop [3]   side 0b100    ; 0b011 ; 0b100 channel 3 
-    ;nop [0]   side 0b100    ; 0b011 ; 0b100 channel 3 
+    ;nop [2]   side 0b100    ; 0b011 ; 0b100 channel 3 
     ;nop [0]   side 0b100    ; 0b011 ; 0b100 channel 3 
 
 

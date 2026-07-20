@@ -1347,9 +1347,9 @@ int main()
 */
 
     gpio_init(SYNC_IN_PIN);
-    gpio_set_pulls(SYNC_IN_PIN, false, true);
+    gpio_set_pulls(SYNC_IN_PIN, true, true);
     gpio_set_dir(SYNC_IN_PIN, GPIO_IN);
-    gpio_set_input_hysteresis_enabled(SYNC_IN_PIN, false);
+    gpio_set_input_hysteresis_enabled(SYNC_IN_PIN, true);
 
 
 	sleep_ms(10);
