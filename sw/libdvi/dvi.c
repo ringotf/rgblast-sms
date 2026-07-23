@@ -379,105 +379,100 @@ void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_gg)(struct dvi_inst *inst, uint16
     __builtin_unreachable();
 }
 */
-//void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_sms)(struct dvi_inst *inst, uint16_t *scanbuf1, uint16_t *scanbuf2, uint32_t dma_chan_fb1, uint32_t dma_chan_fb2) 
-void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_sms)(struct dvi_inst *inst, char *scanbuf1) 
+// FB: packed 5×6bpp pixels per word (map SM left-shift ISR, autopush 30).
+// Word: [29:24]=pix0 … [5:0]=pix4; each pix already (R2<<4)|(G2<<2)|B2.
+// 320%5==0 and skip*320%5==0 ⇒ every visible line starts phase 0 (no head align).
+void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_sms)(struct dvi_inst *inst, uint32_t *scanbuf1) 
 {
-    
 	uint16_t y = 0;
-	char * curr_framebuffer = scanbuf1;
+	const uint32_t *curr_framebuffer = scanbuf1;
 
 	bool frame_tail = false;
-    uint16_t t1,t2,t3,t4;
-    uint16_t buf;
-    
-    uint16_t h_pixels = inst->timing->h_active_pixels / DVI_SYMBOLS_PER_WORD;
 
-    //DVI_VERTICAL_REPEAT should be 2
-    uint16_t v_lines = inst->timing->v_active_lines / inst->vertical_repeat; //DVI_VERTICAL_REPEAT; 
+	const uint16_t h_pixels = inst->timing->h_active_pixels / DVI_SYMBOLS_PER_WORD;
+	const uint16_t v_lines = inst->timing->v_active_lines / inst->vertical_repeat;
+	const uint16_t output_width = sms_pixel_width;
+	const uint16_t header_scanlines = (uint16_t)((v_lines - sms_pixel_height) / 2);
+	const uint16_t pixels_border = (uint16_t)((h_pixels - output_width) / 2);
+	const uint16_t footer_lines_start = (uint16_t)(header_scanlines + sms_pixel_height);
+	// FB line 0 = first captured line (top overscan); visible SMS starts at sms_v_lines_to_skip.
+	const uint32_t y_base_offset =
+		(uint32_t)sms_pixel_x_offset_dvi +
+		(uint32_t)sms_v_lines_to_skip * (uint32_t)pixels_in_scanline;
 
-    uint16_t output_width = sms_pixel_width; // * 2;
-
-    uint16_t header_scanlines = ((v_lines - sms_pixel_height) / 2);
-    uint16_t pixels_border = (h_pixels - output_width) / 2;
-
-    uint16_t footer_lines_start = header_scanlines + sms_pixel_height;
-
-    //uint16_t y_base_offset =(sms_v_lines_to_skip * pixels_in_scanline) + sms_pixel_x_offset_dvi + (pixels_in_scanline - sms_pixel_width) * 0.5;
-    uint16_t y_base_offset = (sms_v_lines_to_skip * pixels_in_scanline) + sms_pixel_x_offset_dvi;
-
-    //wait for a vblank to start with, should be good after this, right??
-    //while(dma_channel_is_busy(dma_chan_fb1) || dma_channel_is_busy(dma_chan_fb2)) { tight_loop_contents(); };
-
-    //if(dma_channel_is_busy(dma_chan_fb1)) curr_framebuffer = scanbuf2;
-    //else curr_framebuffer = scanbuf1;
-    
-    uint32_t scanbuf_pointer = y_base_offset;
-
-    uint16_t pixel;
 	while (1) {
-        
-        if(y >= header_scanlines && y < footer_lines_start) {
-
-            static uint32_t c = 0;
-
-            for(c = 0; c < pixels_border; c++) 
-            {
-                empty_scanline[c] = 0;
-            }
-            
-            for(c = pixels_border; c < pixels_border + output_width; c++)
-			{
-                //pixel = curr_framebuffer[scanbuf_pointer] & 0b110000;
-                //empty_scanline[c] = (pixel) | ( pixel >> 2) | (pixel >> 4);
-
-                //pixel = curr_framebuffer[scanbuf_pointer] & 0b11;
-                //empty_scanline[c] = (pixel) | ( pixel << 2) | (pixel << 4);
-
-                empty_scanline[c] = curr_framebuffer[scanbuf_pointer];                
-
-                scanbuf_pointer++;
+		if (y >= header_scanlines && y < footer_lines_start) {
+			// Letterbox borders (empty_scanline is fixed 320; never write past it)
+			const uint32_t line_len = 320u;
+			for (uint32_t c = 0; c < pixels_border && c < line_len; c++) {
+				empty_scanline[c] = 0;
 			}
-            for(c = pixels_border + output_width; c < h_pixels-1; c++)
-            {
-                empty_scanline[c] = 0;
-            }
-	    
-            frame_tail = false;
-		}
-		else {
-			if(!frame_tail)
-			{
-				for(uint32_t c = 0; c < h_pixels; c++) {
+			for (uint32_t c = (uint32_t)pixels_border + output_width; c < line_len; c++) {
+				empty_scanline[c] = 0;
+			}
+
+			// Pixel index at start of this *visible* line (skip overscan in FB).
+			const uint32_t pix0 =
+				y_base_offset + (uint32_t)(y - header_scanlines) * (uint32_t)pixels_in_scanline;
+			const uint32_t *src = curr_framebuffer + pix0 / 5u;
+			uint16_t *dst = &empty_scanline[pixels_border];
+			uint32_t n = output_width;
+
+			// Bulk: 10 pixels / 2 words per iter
+			while (n >= 10u) {
+				uint32_t w0 = src[0];
+				uint32_t w1 = src[1];
+				src += 2;
+				dst[0] = (w0 >> 24) & 0x3fu;
+				dst[1] = (w0 >> 18) & 0x3fu;
+				dst[2] = (w0 >> 12) & 0x3fu;
+				dst[3] = (w0 >> 6) & 0x3fu;
+				dst[4] = w0 & 0x3fu;
+				dst[5] = (w1 >> 24) & 0x3fu;
+				dst[6] = (w1 >> 18) & 0x3fu;
+				dst[7] = (w1 >> 12) & 0x3fu;
+				dst[8] = (w1 >> 6) & 0x3fu;
+				dst[9] = w1 & 0x3fu;
+				dst += 10;
+				n -= 10u;
+			}
+			while (n >= 5u) {
+				uint32_t w = *src++;
+				dst[0] = (w >> 24) & 0x3fu;
+				dst[1] = (w >> 18) & 0x3fu;
+				dst[2] = (w >> 12) & 0x3fu;
+				dst[3] = (w >> 6) & 0x3fu;
+				dst[4] = w & 0x3fu;
+				dst += 5;
+				n -= 5u;
+			}
+			// Tail (should be 0 when width%5==0 and phase 0)
+			if (n) {
+				uint32_t w = *src;
+				for (uint32_t i = 0; i < n; i++) {
+					dst[i] = (w >> (24u - i * 6u)) & 0x3fu;
+				}
+			}
+
+			frame_tail = false;
+		} else {
+			if (!frame_tail) {
+				for (uint32_t c = 0; c < 320u; c++) {
 					empty_scanline[c] = 0;
 				}
 				frame_tail = true;
 			}
 		}
 
-		//_dvi_prepare_scanline_12bpp(inst, (uint32_t *) &empty_scanline[0]);
-        _dvi_prepare_scanline_6bpp(inst, (uint32_t *) &empty_scanline[0]);
+		_dvi_prepare_scanline_6bpp(inst, (uint32_t *)&empty_scanline[0]);
 
 		++y;
-		if (y == v_lines) 
-        {
-            //not in sms mode anymore, return so we can switch to gg
-            //if(last_gg) return;
-
+		if (y == v_lines) {
 			y = 0;
-            scanbuf_pointer = y_base_offset;
 			frame_tail = false;
-            
-            //if(dma_channel_is_busy(dma_chan_fb1)) curr_framebuffer = scanbuf2;
-            //else curr_framebuffer = scanbuf1;
 		}
-        else
-        {
-            //scanbuf_pointer = y_base_offset + ((y>>1) * pixels_in_scanline);
-            //scanbuf_pointer = y_base_offset + ((y - header_scanlines) * pixels_in_scanline);
-            scanbuf_pointer = y_base_offset + (y * pixels_in_scanline);
-        }
-    }
-    __builtin_unreachable();
+	}
+	__builtin_unreachable();
 }
 
 static void __dvi_func(dvi_dma_irq_handler)(struct dvi_inst *inst) {

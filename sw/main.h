@@ -14,7 +14,7 @@
 #define sms_clock_khz sms_clock_pal_khz
 #endif
 
-#define pixels_in_scanline 320 /// 300 //250 //256 
+#define pixels_in_scanline 320 //250 //256 
 
 
 #define sms_v_lines_to_skip_pal 44 /// 45 
@@ -33,8 +33,13 @@
 #define sms_pixel_width 320 /// 256 //256 //256
 #define sms_pixel_height 240 /// 192 //190 //192
 
-#define scanlines_in_active_area  (sms_pixel_height + sms_v_lines_to_skip)   ////  + 24)  //300 //190 //193  
+// Capture includes top overscan (stored in FB; DVI starts at sms_v_lines_to_skip).
+// Map SM packs 5×6bpp per word ⇒ total pixels must be multiple of 5 (320 already is).
+#define sms_capture_lines_raw  (sms_v_lines_to_skip + sms_pixel_height)
+#define scanlines_in_active_area  (((sms_capture_lines_raw + 4) / 5) * 5)
 
+// Legacy core1 LUT (optional; map SM now does 3→2). Kept for reference / undo.
+extern unsigned char SIX_BIT_LUT[512];
 
 
 
@@ -52,8 +57,15 @@
 //#define LED_PIN  25 //PICO_DEFAULT_LED_PIN
 
 
-//adc audio capture
+// ADC stereo audio capture (video refs no longer use ADC).
+// Left is wired. Right pin assignment TBD — leave AUDIO_RIGHT_PIN_VALID 0 until confirmed.
 #define sms_audio_pin 26
+#define AUDIO_ADC_LEFT_INPUT 0
+
+// TODO: confirm right audio pin (GPIO + ADC input). Former black-ref GPIO29/ADC3 is a candidate only.
+#define sms_audio_right_pin 29
+#define AUDIO_ADC_RIGHT_INPUT 3
+#define AUDIO_RIGHT_PIN_VALID 0
 
 
 

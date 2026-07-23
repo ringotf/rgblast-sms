@@ -1,66 +1,67 @@
-.define csync_gpio 27
+; Digital CSYNC from external comparator (threshold PWM on GPIO7 R/C).
+; Analog CSYNC is sampled on ADC1/GPIO27 only during boot calibration.;
+; Polarity: HIGH = active video, LOW = blanking / sync tip.
+;;
+; After a falling edge, delay then sample:
+;   still low  => V (SMS ~60 us)
+;   already high => H (SMS ~6-7 us) — reject
+;
+; Delay math @ clk_sys 252 MHz, SM clkdiv 1:
+;   set x, 31  => 32 iterations
+;   4 instr * 32 cyc = 128 cyc/iter
+;   32 * 128 = 4096 cyc ~= 16.3 us
+;   (Must sit clearly above H low; a 2-instr loop was only ~6.6 us and
+;    raced the trailing edge of H — GPIO8 field rate jittered 45-55 Hz.)
+;
+; Preload (config_pio):
+;   Y = scanlines_in_active_area - 1
+;     (= top overscan + active height, rounded up to mult of 5 for 5×6 pack)
+; Top overscan is captured into the FB (DVI skips those lines). Saves the
+; skiplines block (~4 instr) vs skip-without-capture.
+;
+.define csync_gpio 3
 
 .program vsync_detector
 .wrap_target
+
 waitforvsync:
-    wait 1 gpio csync_gpio      ;might be redundant.
-    wait 0 gpio csync_gpio      ; make sure we catch a falling edge.
-    set x 28
+    ;set pins 0                  ; low while hunting for V (scope debug)
+    set x 31
+    
+    wait 1 gpio csync_gpio      ; ensure we start from a high period
+    wait 0 gpio csync_gpio      ; falling edge into sync tip / blanking
 
 vsyncdelaywait:
-    nop [25]
-    jmp x-- vsyncdelaywait [25]
+    nop [31]
+    jmp x-- vsyncdelaywait [31]
 
-    ; 22 * 29 = 638 cycles @66.5MHz ~ 9.5us (Not updated for sms)
-    ; significantly longer than typical 6us downcycle.
-    jmp pin waitforvsync ; if sync went high, this isn't vsync
+    ; Still low after ~16 us? Real V. Already high? Only H — keep hunting.
+    jmp pin waitforvsync
 
-    ; confirmed vsync LO at this point
-    ;set x 31 ; now after 12 flips we should be in true hsync
+    ; Accepted V — field arm for CPU (DMA write_addr + counts + FIFOs).
+    ; irq 1 → PIO0_IRQ_0 ISR; window is rest of V tip + first H before samples.
+    irq set 1
+    ;set pins 1                  ; optional scope: high for this frame's train
 
-waitforhsync:
-    ;wait 1 gpio csync_gpio
-    ;wait 0 gpio csync_gpio
-    ;jmp x-- waitforhsync
-    
     wait 1 gpio csync_gpio
-    ;now we're in hsync proper. allow pixel gathering
-    ; set pins 1
-    mov x y ; get our 224 lines
-    
+
+    ; Capture train: overscan + active (all irq 0 → FB). Was skiplines then hblanks.
+    mov x y
 hblanks:
-    wait 0 gpio csync_gpio   
-    wait 1 gpio csync_gpio   
-    ;irq clear 0
-    irq set 0           ;start capturing pixels
+    wait 0 gpio csync_gpio
+    wait 1 gpio csync_gpio ;[3]
+    irq set 0                   ; release one line capture
     jmp x-- hblanks
 
-    ;irq set 0 ; block pixel grabs until we catch a vsync
-    ; set pins 0
+
 .wrap
 
-
-%c-sdk {
-    /*
-    static inline void vsync_detector_program_init(PIO pio, uint sm, uint offset, uint syncInPin) {
-        pio_sm_config c = vsync_detector_program_get_default_config(offset);
-
-        //sm_config_set_set_pins(&c, outPin, 1);
-        //sm_config_set_out_pins(&c, outPin, 1);
-        sm_config_set_in_pins(&c, syncInPin);
-
-        //pio_gpio_init(pio, outPin);
-
-        //pio_sm_set_consecutive_pindirs(pio, sm, outPin, 1, true);
-        pio_sm_set_consecutive_pindirs(pio, sm, syncInPin, 1, false);
-
-        sm_config_set_jmp_pin(&c, syncInPin);
-
-        sm_config_set_clkdiv(&c, 2); // 133/2 = 66.5MHz
-
-        // Initialize and enable the state machine.
-        pio_sm_init(pio, sm, offset, &c);
-        pio_sm_set_enabled(pio, sm, true);
-    }
-    */
-%}
+; --- previous skip-without-capture overscan (saved FB RAM, cost 4 instr) ---
+;    mov x isr
+;skiplines:
+;    wait 0 gpio csync_gpio
+;    wait 1 gpio csync_gpio
+;    jmp x-- skiplines
+;    mov x y
+;hblanks:
+;    ...

@@ -47,6 +47,7 @@ pico_sdk_init()
 #add_compile_definitions(PICO_USE_STACK_GUARDS=1)
 
 
+
 # Add executable. Default name is the project name, version 0.1
 
 set(COMMON_SOURCES 
@@ -58,6 +59,7 @@ set(COMMON_LIBRARIES
         hardware_dma
         hardware_pio
         hardware_flash
+        hardware_pwm
         pico_time 
         pico_multicore 
         libdvi
@@ -90,6 +92,10 @@ pico_generate_pio_header(${project_name_ntsc} ${CMAKE_CURRENT_LIST_DIR}/pio_6bpp
 pico_generate_pio_header(${project_name_pal} ${CMAKE_CURRENT_LIST_DIR}/pio_6bpp_color_read.pio)
 pico_generate_pio_header(${project_name_pal60} ${CMAKE_CURRENT_LIST_DIR}/pio_6bpp_color_read.pio)
 
+pico_generate_pio_header(${project_name_ntsc} ${CMAKE_CURRENT_LIST_DIR}/pio_therm_map.pio)
+pico_generate_pio_header(${project_name_pal} ${CMAKE_CURRENT_LIST_DIR}/pio_therm_map.pio)
+pico_generate_pio_header(${project_name_pal60} ${CMAKE_CURRENT_LIST_DIR}/pio_therm_map.pio)
+
 
 #pico_generate_pio_header(${project_name_pal} ${CMAKE_CURRENT_LIST_DIR}/flash_adc.pio)
 
@@ -113,33 +119,41 @@ target_include_directories(${project_name_pal60} PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}/.. # for our common lwipopts or any other standard includes, if required
 )
 
-
 # Add any user requested libraries
-target_link_libraries(${project_name_ntsc} ${COMMON_LIBRARIES} )
-target_link_libraries(${project_name_pal} ${COMMON_LIBRARIES} )
-target_link_libraries(${project_name_pal60} ${COMMON_LIBRARIES} )
+#target_link_libraries(${project_name_ntsc} ${COMMON_LIBRARIES} )
+#target_link_libraries(${project_name_pal} ${COMMON_LIBRARIES} )
+#target_link_libraries(${project_name_pal60} ${COMMON_LIBRARIES} )
 
-pico_add_extra_outputs(${project_name_ntsc})
-pico_add_extra_outputs(${project_name_pal})
-pico_add_extra_outputs(${project_name_pal60})
+#pico_add_extra_outputs(${project_name_ntsc})
+#pico_add_extra_outputs(${project_name_pal})
+#pico_add_extra_outputs(${project_name_pal60})
 
-pico_enable_stdio_usb(${project_name_ntsc} 1)
-pico_enable_stdio_usb(${project_name_pal} 1)
-pico_enable_stdio_usb(${project_name_pal60} 1)
+#pico_enable_stdio_usb(${project_name_ntsc} 1)
+#pico_enable_stdio_usb(${project_name_pal} 1)
+#pico_enable_stdio_usb(${project_name_pal60} 1)
 
-pico_enable_stdio_uart(${project_name_ntsc} 0)
-pico_enable_stdio_uart(${project_name_pal} 0)
-pico_enable_stdio_uart(${project_name_pal60} 0)
+#pico_enable_stdio_uart(${project_name_ntsc} 0)
+#pico_enable_stdio_uart(${project_name_pal} 0)
+#pico_enable_stdio_uart(${project_name_pal60} 0)
 
 
-target_compile_definitions(${project_name_ntsc} PRIVATE PICO_FLASH_ASSUME_CORE1_SAFE=1)
-target_compile_definitions(${project_name_pal} PRIVATE PICO_FLASH_ASSUME_CORE1_SAFE=1)
-target_compile_definitions(${project_name_pal60} PRIVATE PICO_FLASH_ASSUME_CORE1_SAFE=1)
+#target_compile_definitions(${project_name_ntsc} PRIVATE PICO_FLASH_ASSUME_CORE1_SAFE=1)
+#target_compile_definitions(${project_name_pal} PRIVATE PICO_FLASH_ASSUME_CORE1_SAFE=1)
+#target_compile_definitions(${project_name_pal60} PRIVATE PICO_FLASH_ASSUME_CORE1_SAFE=1)
 
 target_compile_definitions(${project_name_ntsc} PRIVATE VIDEO_MODE_NTSC=1)
 target_compile_definitions(${project_name_pal} PRIVATE VIDEO_MODE_PAL=1)
 target_compile_definitions(${project_name_pal60} PRIVATE VIDEO_MODE_PAL60=1)
 
+
+# Stacks live in SCRATCH_X/Y (not the main-RAM heap used for TMDS malloc).
+# FB is height×width only (~150KB); room for default 3 TMDS buffers (~11.5KB heap).
+# Leave PICO_*_STACK_SIZE at SDK defaults (no custom overrides).
+#foreach(_t ${project_name_ntsc} ${project_name_pal} ${project_name_pal60})
+#  target_compile_definitions(${_t} PRIVATE
+#    DVI_N_TMDS_BUFFERS=3
+#  )
+#endforeach()
 
 #target_link_options(${project_name_ntsc} PRIVATE "-Wl,--section-start=.flashdata=0x10000000" 
 #    -ffunction-sections  
@@ -147,6 +161,24 @@ target_compile_definitions(${project_name_pal60} PRIVATE VIDEO_MODE_PAL60=1)
 #    -Wl,--gc-sections 
 #    -Wl,--print-memory-usage )
 
-target_link_options(${project_name_ntsc} PRIVATE "LINKER:--print-memory-usage")
-target_link_options(${project_name_pal} PRIVATE "LINKER:--print-memory-usage")
-target_link_options(${project_name_pal60} PRIVATE "LINKER:--print-memory-usage")
+
+#target_compile_options(${project_name_ntsc} PRIVATE -fstack-usage)
+#target_compile_options(${project_name_pal} PRIVATE -fstack-usage)
+#target_compile_options(${project_name_pal60} PRIVATE -fstack-usage)
+
+#target_link_options(${project_name_ntsc} PRIVATE "LINKER:--print-memory-usage")
+#target_link_options(${project_name_pal} PRIVATE "LINKER:--print-memory-usage")
+#target_link_options(${project_name_pal60} PRIVATE "LINKER:--print-memory-usage")
+
+
+
+foreach(_t ${project_name_ntsc} ${project_name_pal} ${project_name_pal60})
+  target_link_libraries(${_t} ${COMMON_LIBRARIES} )
+  pico_add_extra_outputs(${_t})
+  pico_enable_stdio_usb(${_t} 1)
+  pico_enable_stdio_uart(${_t} 0)
+
+  target_compile_definitions(${_t} PRIVATE PICO_FLASH_ASSUME_CORE1_SAFE=1)
+  target_compile_options(${_t} PRIVATE -fstack-usage )
+  target_link_options(${_t} PRIVATE "LINKER:--print-memory-usage")
+endforeach()

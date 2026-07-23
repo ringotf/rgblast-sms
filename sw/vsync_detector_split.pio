@@ -1,0 +1,81 @@
+; Digital CSYNC from external comparator (threshold PWM on GPIO7 R/C).
+; Analog CSYNC is sampled on ADC1/GPIO27 only during boot calibration.
+.define csync_gpio 3
+
+.program vsync_detector_split
+.wrap_target
+
+    wait 1 irq 3        ;wait for hsync to be ready
+
+waitforvsync:
+    wait 1 gpio csync_gpio      ;might be redundant.
+    wait 0 gpio csync_gpio      ; make sure we catch a falling edge.
+    
+    mov x y ;count of cycles to loop for
+
+vsyncdelaywait:
+    jmp x-- vsyncdelaywait 
+    jmp pin waitforvsync ; if sync went high, this isn't vsync
+
+    irq set 2
+
+.wrap
+
+
+.program hsync_handler
+.wrap_target
+
+    irq clear 2
+
+    irq set 3
+
+    wait 1 irq 2
+
+    ; confirmed vsync LO at this point
+    ;set x 31 ; now after 12 flips we should be in true hsync
+
+waitforhsync:
+    ;wait 1 gpio csync_gpio
+    ;wait 0 gpio csync_gpio
+    ;jmp x-- waitforhsync
+    
+    wait 1 gpio csync_gpio
+
+    ;now we're in hsync proper. allow pixel gathering
+    mov x y ; get our 224 lines
+    
+hblanks:
+    wait 0 gpio csync_gpio   
+    wait 1 gpio csync_gpio   
+
+    ;irq clear 0
+    irq set 0           ;start capturing pixels
+    jmp x-- hblanks
+
+.wrap
+
+
+%c-sdk {
+    /*
+    static inline void vsync_detector_program_init(PIO pio, uint sm, uint offset, uint syncInPin) {
+        pio_sm_config c = vsync_detector_program_get_default_config(offset);
+
+        //sm_config_set_set_pins(&c, outPin, 1);
+        //sm_config_set_out_pins(&c, outPin, 1);
+        sm_config_set_in_pins(&c, syncInPin);
+
+        //pio_gpio_init(pio, outPin);
+
+        //pio_sm_set_consecutive_pindirs(pio, sm, outPin, 1, true);
+        pio_sm_set_consecutive_pindirs(pio, sm, syncInPin, 1, false);
+
+        sm_config_set_jmp_pin(&c, syncInPin);
+
+        sm_config_set_clkdiv(&c, 2); // 133/2 = 66.5MHz
+
+        // Initialize and enable the state machine.
+        pio_sm_init(pio, sm, offset, &c);
+        pio_sm_set_enabled(pio, sm, true);
+    }
+    */
+%}

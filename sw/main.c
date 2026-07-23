@@ -10,12 +10,17 @@
 #include "hardware/adc.h"
 #include "hardware/pio.h"
 #include "hardware/dma.h"
+#include "hardware/irq.h"
 #include "hardware/vreg.h"
 #include "hardware/clocks.h"
 #include "hardware/flash.h"
 
+#include "hardware/structs/pwm.h"
+#include "hardware/pwm.h"
+
 #include "vsync_detector.pio.h"
 #include "pio_6bpp_color_read.pio.h"
+#include "pio_therm_map.pio.h"
 //#include "flash_adc.pio.h"
 
 #include "libdvi/dvi.h"
@@ -81,35 +86,83 @@ void process_logs(void) {
 }
 */
 
-#define IMAGE_SIZE_PIXELS (pixels_in_scanline*scanlines_in_active_area)
-#define PIXELS_PER_WORD 1 //5 // 5px*6bpp+2bits
-#define IMAGE_SIZE_WORDS (IMAGE_SIZE_PIXELS/PIXELS_PER_WORD)
-#define IMAGE_SIZE_BYTES (IMAGE_SIZE_WORDS) //(IMAGE_SIZE_WORDS*4)
-
+#define IMAGE_SIZE_PIXELS (pixels_in_scanline * scanlines_in_active_area)
+#define PIXELS_PER_WORD 5u // 5px*6bpp+2bits
+// Map SM: 5×6bpp pixels per uint32_t (autopush @ 30). Capture autopush @ 3 → map.
+#if (IMAGE_SIZE_PIXELS % PIXELS_PER_WORD) != 0
+#error IMAGE_SIZE_PIXELS must be divisible by 5 for packed 6bpp FB
+#endif
+#define IMAGE_SIZE_WORDS (IMAGE_SIZE_PIXELS / PIXELS_PER_WORD)
+#define IMAGE_SIZE_BYTES (IMAGE_SIZE_WORDS * (int)sizeof(uint32_t))
+// One DMA word per channel sample (R,G,B) from capture → map TX.
+#define CAPTURE_SAMPLES_PER_FRAME (IMAGE_SIZE_PIXELS * 3u)
 
 PIO vidPIO = pio0;
-uint sm_sync = 0;
+// Map on pio1 SM0 (DVI serialiser uses pio1 SM1–3 @ IM origin 0; map @ origin 2).
+// Frees pio0 IM so vsync can raise irq 1 for V-locked DMA frame arm.
+PIO mapPIO = pio1;
+uint sm_vsync = 0;
+//uint sm_hsync = 1;
+// Line+pixel merged into sm_read (was sm_read line + sm_read_pixel).
 uint sm_read = 1;
+// 3→2 map SM: capture RX --DMA--> map TX; map RX --DMA--> FB.
+//uint sm_map = 2; // old: map on vidPIO/pio0 when 12+9+11 fit one PIO
+uint sm_map = 0;
 //uint sm_read_line = 2;
-uint sm_read_pixel = 2; //3;
+//uint sm_read_pixel = 2; //3;
 
 
-uint offset_sync_program;
+uint offset_vsync_program;
+//uint offset_hsync_program;
 uint offset_read_program;
+uint offset_map_program;
 //uint offset_read_line_program;
-uint offset_read_pixel_program;
+//uint offset_read_pixel_program;
 
-//uint32_t IMAGE_DATA[IMAGE_SIZE_WORDS+1];
-unsigned char IMAGE_DATA[IMAGE_SIZE_WORDS];
-unsigned char * IMAGE_DATA_ADDRESS = IMAGE_DATA;
+uint32_t vsync_detector_pio_delay_us = 8; //anything from 20us to 150us
 
-int dma_chan_capture;
-int dma_chan_reset;
 
-int dma_chan_lookup_capture;
-int dma_chan_write_capture;
-int dma_chan_lookup_reset;
-int dma_chan_write_reset;
+// Packed 6bpp: word holds pixels 5i..5i+4 (left-shift ISR on map SM).
+// [29:24]=pix0 … [5:0]=pix4; each pix = (R2<<4)|(G2<<2)|B2.
+uint32_t IMAGE_DATA[IMAGE_SIZE_WORDS];
+// DMA reset channel reloads write_addr from this pointer value.
+// (Count-chain reloaders retired: V irq 1 ISR is the sole frame arm.)
+uint32_t *IMAGE_DATA_ADDRESS = IMAGE_DATA;
+// Relay DMA reloader count (kept for commented chain-reload path / undo).
+// static uint32_t map_in_transfer_count = CAPTURE_SAMPLES_PER_FRAME;
+
+// Incremented each accepted-V frame arm (loose-GND recovery playtest).
+volatile uint32_t frame_arm_count = 0;
+
+// Left-shift map ISR: after 5 pixels, [29:24]=p0 … [5:0]=p4.
+static inline uint32_t fb_pix6_shift(uint32_t phase /*0..4*/) {
+	return 24u - phase * 6u;
+}
+
+static inline void fb_set_pix6(uint32_t *fb, uint32_t pixel_index, uint8_t pix6) {
+	uint32_t wi = pixel_index / 5u;
+	uint32_t sh = fb_pix6_shift(pixel_index % 5u);
+	uint32_t mask = 0x3fu << sh;
+	fb[wi] = (fb[wi] & ~mask) | (((uint32_t)pix6 & 0x3fu) << sh);
+}
+
+// --- previous 3×9 therm pack helpers (undo) ---
+// static inline uint32_t fb_therm_shift(uint32_t phase /*0..2*/) {
+// 	return 18u - phase * 9u;
+// }
+// static inline void fb_set_therm9(uint32_t *fb, uint32_t pixel_index, uint16_t therm) {
+// 	uint32_t wi = pixel_index / 3u;
+// 	uint32_t sh = fb_therm_shift(pixel_index % 3u);
+// 	uint32_t mask = 0x1ffu << sh;
+// 	fb[wi] = (fb[wi] & ~mask) | (((uint32_t)therm & 0x1ffu) << sh);
+// }
+
+// DMA: capture RX → map TX (one-shot/frame); map RX → FB (one-shot/frame).
+// Rearmed on each accepted V (PIO irq 1), not by end-of-count chain.
+int dma_chan_map_in;
+//int dma_chan_map_in_reset; // old count-chain reloader
+int dma_chan_capture; // map RX → FB (name kept: “capture into framebuffer”)
+//int dma_chan_reset; // old write_addr chain reloader
 
 
 bool frameReady;
@@ -119,7 +172,15 @@ bool frameReady;
 
 // sync reading
 // const uint SYNC_OUT_PIN = 22; // this will have to be disabled with FTDI, not enough pins
-const uint SYNC_IN_PIN = 27; //15;
+// Digital CSYNC: comparator output (threshold from CSYNC_THRESH_PWM_PIN R/C).
+const uint SYNC_IN_PIN = 3;
+// Analog CSYNC into the comparator (no longer ADC-sampled for calib).
+const uint CSYNC_ANALOG_PIN = 27; // was ADC1; free for other use once unrouted
+// R/C-filtered PWM → comparator threshold for CSYNC slicing.
+// GPIO7 = PWM slice 3B (shares slice with FLASH_THRESH_PWM_PIN_3 / GPIO6 = 3A).
+const uint CSYNC_THRESH_PWM_PIN = 7;
+// Spare GPIO: PIO SET-pin pulse on each accepted V (scope for ~50 Hz PAL / ~60 Hz NTSC).
+const uint VSYNC_DEBUG_PIN = 8;
 
 // pixel reading
 // const uint RGB_IN_STATUS_OUT_PIN = 28;  // this will have to be disabled with FTDI, not enough pins
@@ -142,11 +203,25 @@ const uint BLUE_NOT_ENABLE_PIN = 22;
 const uint ADC_PIN_COUNT = 3;
 
 const uint NTSC_PAL_PIN = 28;
-const uint PAUSE_PIN = 29;
+//const uint PAUSE_PIN = 29;
 
 
+//const uint SWITCH_DRAIN_PIN = 4;
 
-const uint SWITCH_DRAIN_PIN = 4;
+
+// Flash-ADC threshold PWMs (R/C filtered) — replace resistor ladder rungs.
+// V[i] = Vblack + (i+1)*FLASH_ADC_STEP_MV  for i = 0..2  (~200 mV steps in ~700 mV white).
+// Black pedestal is found digitally via GPIO0 on CSYNC-low porch (no ADC).
+// GPIO4/5 share PWM slice 2 (A/B); GPIO6 is slice 3A.
+const uint FLASH_THRESH_PWM_PIN_1 = 4; // black + 1*step
+const uint FLASH_THRESH_PWM_PIN_2 = 5; // black + 2*step
+const uint FLASH_THRESH_PWM_PIN_3 = 6; // black + 3*step
+// Lowest flash-ADC comparator output (thermometer bit 0) — used for black calib.
+const uint FLASH_ADC_BIT0_PIN = 0; // same as RED_ADC_IN_PIN base
+
+#define FLASH_ADC_NUM_THRESH 3
+#define FLASH_ADC_STEP_MV 200
+#define FLASH_ADC_WHITE_PP_MV 700
 
 const uint SWITCH_R_PIN = 9;
 const uint SWITCH_GB_PIN = 10;
@@ -202,17 +277,38 @@ audio_sample_t dvi_audio_buffer[DVI_AUDIO_BUFFER_SIZE];
 
 
 //
-//ADC audio capture
+// ADC stereo audio capture (no black-ref).
+// When AUDIO_RIGHT_PIN_VALID: robin [L, R, L, R, ...] at 2 * 44.1 kHz total.
+// Until right pin is confirmed: sample L only and mirror to R for DVI stereo.
 //
 #define AUDIO_SAMPLE_RATE 44100
-#define AUDIO_CHANNEL_COUNT 1 //4 //2 audio + 1 brightness potentiometer, but needs to be power of 2 for dma and ring buffer to work ok 
-#define AUDIO_BUFFER_BITS 8 //11
+#if AUDIO_RIGHT_PIN_VALID
+#define AUDIO_CHANNEL_COUNT 2
+#define ADC_ROUND_ROBIN_MASK ((1u << AUDIO_ADC_LEFT_INPUT) | (1u << AUDIO_ADC_RIGHT_INPUT))
+#else
+#define AUDIO_CHANNEL_COUNT 1
+#define ADC_ROUND_ROBIN_MASK (1u << AUDIO_ADC_LEFT_INPUT)
+#endif
+// 256 samples was 512B ring; keep modest so heap can fit 2× TMDS (~7.7KB) after 16-bit FB.
+#define AUDIO_BUFFER_BITS 7
 #define AUDIO_BUFFER_SIZE (1 << AUDIO_BUFFER_BITS)
-//#define AUDIO_BUFFER_SIZE 1024
+// uint16 samples → ring wraps on byte address; must be power-of-2 bytes and naturally aligned.
+#define AUDIO_BUFFER_BYTES (AUDIO_BUFFER_SIZE * sizeof(uint16_t))
+#define AUDIO_DMA_RING_BITS (AUDIO_BUFFER_BITS + 1) // log2(AUDIO_BUFFER_BYTES)
 
-__attribute__((aligned((1 << AUDIO_BUFFER_BITS))))
-__attribute__((section(".time_critical.ram")))
-static uint16_t audio_buffer[AUDIO_BUFFER_SIZE];
+// IMPORTANT: channel_config_set_ring(..., write, n) wraps the lower n address bits
+// (1<<n bytes). The buffer MUST be aligned to that size. A previous build used
+// aligned(1<<AUDIO_BUFFER_BITS)=256 while the ring was 512 bytes, so DMA wrote
+// into the 256 bytes *below* the buffer. With .time_critical.ram that stomped
+// executable code (including dvi_audio_timer_callback_dma) — a classic layout-
+// sensitive Heisenbug that "went away" with stack guards / queue_init padding.
+_Static_assert((AUDIO_BUFFER_BYTES & (AUDIO_BUFFER_BYTES - 1)) == 0,
+               "audio DMA ring size must be power of 2");
+_Static_assert(AUDIO_DMA_RING_BITS == (AUDIO_BUFFER_BITS + 1),
+               "AUDIO_DMA_RING_BITS must be log2(AUDIO_BUFFER_BYTES)");
+
+static uint16_t audio_buffer[AUDIO_BUFFER_SIZE]
+    __attribute__((aligned(AUDIO_BUFFER_BYTES)));
 
 static const uint32_t audio_buffer_addr = (uint32_t)audio_buffer;
 
@@ -253,7 +349,7 @@ __attribute__((aligned(0x8)))
     0b11,
 };
 
-__attribute__((aligned(0x200)))
+// No longer needs 512-byte align (was high bits of DMA LUT address).
 unsigned char SIX_BIT_LUT[512];
 
 
@@ -300,68 +396,59 @@ void generate_lut()
 void fill_framebuffer_with_test_pattern() {
 	uint16_t test_divs = pixels_in_scanline / 8;	
 	uint16_t row_size = scanlines_in_active_area / 3;
-	uint16_t row_diff = 1;
+	// Display level 0..3 as 2-bit channel values (same as TWO_BIT_LUT output).
+	static const uint8_t level_to_2bit[4] = { 0, 1, 2, 3 };
 
 	for(uint32_t y = 0; y < scanlines_in_active_area; y++) {
 		unsigned char row_val = (y / row_size);
-		row_val = row_diff * row_val;
 		row_val = 3 - row_val;
-
-		//uint16_t row_val = 15;
+		if (row_val > 3) {
+			row_val = 3;
+		}
+		uint8_t t = level_to_2bit[row_val];
 
 		for(uint32_t x = 0; x < pixels_in_scanline; x++) {
-			uint32_t pixel = 0;
-
-            pixel = 0;
+			// 6bpp already mapped: (R2<<4)|(G2<<2)|B2 — packed 5/word
+			uint8_t r = 0, g = 0, b = 0;
 
 			if(x < test_divs)
 			{
 				//white
-				pixel |= row_val;
-				pixel |= (row_val << 4);
-				pixel |= (row_val << 2);
+				r = g = b = t;
 			}
 			else if (x < test_divs * 2)
 			{
 				//yellow
-				pixel |= (row_val << 4);
-				pixel |= (row_val << 2);
-				
+				r = g = t;
 			}
 			else if (x < test_divs * 3)
 			{
 				//teal
-				pixel |= row_val;
-				pixel |= (row_val << 2);
-			
+				g = b = t;
 			}
 			else if (x < test_divs * 4)
 			{
 				//green
-				pixel |= (row_val << 2);
+				g = t;
 			}
 			else if (x < test_divs * 5)
 			{
 				//purple
-				pixel |= row_val;
-				pixel |= (row_val << 4);
+				r = b = t;
 			}
 			else if (x < test_divs * 6)
 			{
 				//red
-				pixel |= (row_val << 4);
+				r = t;
 			}
 			else if (x < test_divs * 7)
 			{
 				//blue
-				pixel |= row_val;
+				b = t;
 			}
-			
 
-			IMAGE_DATA[x + (y * pixels_in_scanline)]  = pixel;
-			//framebuffer2[x + (y * pixels_in_scanline)]  = ~pixel;
-			//framebuffer2[x + (y * pixels_in_scanline)]  = pixel;
-
+			fb_set_pix6(IMAGE_DATA, x + (y * pixels_in_scanline),
+				(uint8_t)((r << 4) | (g << 2) | b));
 		}
 	}
 
@@ -405,79 +492,73 @@ static const uint16_t audio_bias_midpoint = 2048; //ADC is 0-4095 2048 is 1.65v 
 int adc_dma_chan_sample = -1;
 int adc_dma_chan_control = -1;
 
+// Digital CSYNC (GPIO3): HIGH = active video, LOW = blanking / porch.
+// Black / flash-ADC calib samples GPIO0 only while CSYNC is low (back porch).
+#define BLACK_REF_PORCH_SETTLE_US 2
+#define BLACK_REF_EDGE_TIMEOUT_US 200
+#define BLACK_REF_CALIB_DEFAULT_MV 200
+// Raise black (and thus all flash rungs) after digital always-0 finds the transition.
+// PWM→R/C open-loop voltage runs a bit low vs. the commanded duty, so the ladder sits
+// under the real video levels unless we lift. Tune up if darks still crush; too high
+// reintroduces black noise. (Old ADC path used a signed fudge on black_mv; this is +lift.)
+#define BLACK_REF_LIFT_MV 100
+// PWM full-scale ≈ 3.3 V after R/C filter.
+#define PWM_REF_MV_FULL_SCALE 3300
+
 bool __not_in_flash_func(dvi_audio_timer_callback_dma)(struct repeating_timer *t)
 {
-
-	//while(true)
-	{
-		//get how many audio samples for the dvi buffer
-		int size = get_write_size(&dvi0.audio_ring, true);
-		if(size <= 0) return true;
-		if(size >= DVI_AUDIO_BUFFER_SIZE)
-		{
-			size = DVI_AUDIO_BUFFER_SIZE;
-		}
-
-		//get where we need to write the audio sample to
-		audio_sample_t *audio_ptr = get_write_pointer(&dvi0.audio_ring);
-		uint32_t audio_offset = get_write_offset(&dvi0.audio_ring);
-		audio_sample_t sample;
-
-		//Should be using trans_count as write_addr is unreliable
-		uint32_t current_trans_count = dma_hw->ch[adc_dma_chan_sample].transfer_count;
-		uint32_t samples_written = AUDIO_BUFFER_SIZE - current_trans_count;
-
-		audio_write_pos = samples_written - (samples_written % 2);
-		
-		//printf("Trans Count: %u | Buffer Size: %u | samples requested: %u | Samples Available: %d | write_pos: %u | read_pos: %u \n",
-        //   current_trans_count, AUDIO_BUFFER_SIZE, size, audio_write_pos-audio_read_pos, audio_write_pos, audio_read_pos);
-		//printf("Trans Count: %u | Buffer Size: %u | samples requested: %u | Samples written: %u | write_pos: %u | read_pos: %u | FIFO level: %d\n",
-        //   current_trans_count, AUDIO_BUFFER_SIZE, size, samples_written, audio_write_pos, audio_read_pos, adc_fifo_get_level());
-		//printf("DMA addr: 0x%08X | Samples written: %u | write_pos: %u | read_pos: %u | FIFO level: %d | Request Size: %d | Buffer Size: %d\n",
-        //   current_dma_addr, samples_written, audio_write_pos, audio_read_pos, adc_fifo_get_level(), size, AUDIO_BUFFER_SIZE);
-		
-		for(int cnt = 0; cnt < size; cnt++)
-		{
-			if(audio_write_pos == audio_read_pos)
-			{
-				//break;
-				 sample.channels[0] = 0; //silence on underrun?
-				 sample.channels[1] = 0;
-			}
-			else 
-			{				
-
-				sample.channels[0] =  (int16_t)(audio_buffer[audio_read_pos]) - audio_bias_midpoint ;
-                sample.channels[1] =  (int16_t)(audio_buffer[audio_read_pos]) - audio_bias_midpoint ; //sample.channels[0] ;    
-
-                /*if(audio_read_pos %50 == 0)
-                {
-                    printf("audio_read_pos: %d, buffer: %d, sample: %d\n", audio_read_pos, audio_buffer[audio_read_pos], sample.channels[0]);
-                }*/
-
-                //increment read position
-				audio_read_pos = ((audio_read_pos + 1) % AUDIO_BUFFER_SIZE);
-                
-
-				//audio_read_pos = ((audio_read_pos + 1) % AUDIO_BUFFER_SIZE);   
-
-				//audio_read_pos = ((audio_read_pos + 1) % AUDIO_BUFFER_SIZE);         
-
-				//audio_read_pos = ((audio_read_pos + 1) % AUDIO_BUFFER_SIZE);
-		
-				audio_offset = (audio_offset + 1) % (DVI_AUDIO_BUFFER_SIZE - 1);
-                
-			}
-
-			*audio_ptr++ = sample;
-			increase_write_pointer(&dvi0.audio_ring, 1);
-			audio_ptr = get_write_pointer(&dvi0.audio_ring);
-
-		}
-
+	// How many stereo frames the DVI ring can take.
+	int size = get_write_size(&dvi0.audio_ring, true);
+	if (size <= 0) return true;
+	if (size >= DVI_AUDIO_BUFFER_SIZE) {
+		size = DVI_AUDIO_BUFFER_SIZE;
 	}
-	
-    return true;
+
+	audio_sample_t *audio_ptr = get_write_pointer(&dvi0.audio_ring);
+	audio_sample_t sample;
+
+	// DMA transfer_count counts ADC samples remaining in this pass of the ring.
+	uint32_t current_trans_count = dma_hw->ch[adc_dma_chan_sample].transfer_count;
+	uint32_t samples_written = AUDIO_BUFFER_SIZE - current_trans_count;
+	// Align write pos to a full L[,R] group.
+	audio_write_pos = samples_written - (samples_written % AUDIO_CHANNEL_COUNT);
+
+#if AUDIO_RIGHT_PIN_VALID
+	// Keep read_pos on an L (even) slot of [L, R, ...].
+	if (audio_read_pos & 1) {
+		audio_read_pos = (audio_read_pos + 1) % AUDIO_BUFFER_SIZE;
+	}
+#endif
+
+	for (int cnt = 0; cnt < size; cnt++) {
+		uint16_t avail;
+		if (audio_write_pos >= audio_read_pos) {
+			avail = (uint16_t)(audio_write_pos - audio_read_pos);
+		} else {
+			avail = (uint16_t)(AUDIO_BUFFER_SIZE - audio_read_pos + audio_write_pos);
+		}
+		if (avail < AUDIO_CHANNEL_COUNT) {
+			sample.channels[0] = 0;
+			sample.channels[1] = 0;
+		} else {
+			uint16_t left_s = audio_buffer[audio_read_pos];
+			sample.channels[0] = (int16_t)left_s - (int16_t)audio_bias_midpoint;
+#if AUDIO_RIGHT_PIN_VALID
+			uint16_t right_s = audio_buffer[(audio_read_pos + 1) % AUDIO_BUFFER_SIZE];
+			sample.channels[1] = (int16_t)right_s - (int16_t)audio_bias_midpoint;
+#else
+			// Right pin not confirmed yet — mirror left into both DVI channels.
+			sample.channels[1] = sample.channels[0];
+#endif
+			audio_read_pos = (uint16_t)((audio_read_pos + AUDIO_CHANNEL_COUNT) % AUDIO_BUFFER_SIZE);
+		}
+
+		*audio_ptr++ = sample;
+		increase_write_pointer(&dvi0.audio_ring, 1);
+		audio_ptr = get_write_pointer(&dvi0.audio_ring);
+	}
+
+	return true;
 }
 
 /*
@@ -491,46 +572,47 @@ bool __not_in_flash_func(adc_callback_test)(struct repeating_timer *t)
 }
 */
 
-//static void inline __attribute__((always_inline)) config_audio()
-void config_audio()
+// ADC capture + 1ms fill timer. Call from core1 after dvi audio ring is set up.
+// Uses the default alarm pool (core0) so the fill callback does not IRQ into libdvi encode.
+// No printf here — USB stdio is not multicore-safe.
+void config_audio(void)
 {
-
-    printf("%s: Configuring Audio, buffer size: %d\n", __func__, AUDIO_BUFFER_SIZE);
-    //log_from_core1("Configuring Audio, buffer size\n");
-    //printf("hi\n");
-
-	for(uint32_t i = 0; i < AUDIO_BUFFER_SIZE; i++)
-	{
-		//audio_buffer[i] = 2048;
-        audio_buffer[i] = 0; //1234;
+	for (uint32_t i = 0; i < AUDIO_BUFFER_SIZE; i++) {
+		audio_buffer[i] = 0;
 	}
 
 	adc_init();
-	adc_gpio_init(sms_audio_pin); //enable adc and disabled gpio on these pins
-    //adc_gpio_init(27);
-    //adc_gpio_init(28);
-    //adc_gpio_init(29);
-	
+	adc_gpio_init(sms_audio_pin);
+#if AUDIO_RIGHT_PIN_VALID
+	adc_gpio_init(sms_audio_right_pin);
+#endif
 	adc_set_temp_sensor_enabled(false);
+	// Stereo when AUDIO_RIGHT_PIN_VALID: [L, R, ...]. Else left only (mirrored in callback).
+	adc_select_input(AUDIO_ADC_LEFT_INPUT);
+	adc_set_round_robin(ADC_ROUND_ROBIN_MASK);
 
-    //adc_select_input(sms_audio_pin);
-
-	//add_repeating_timer_ms(1, adc_callback_test, NULL, &dvi_audio_timer);
-
-	adc_set_round_robin(0b1); //sample adc pins 1 and 2 i.e. 26/27 and 28 for brightness potentiometer, 29 is ignored but needs to be read to fit everything in a power of 2 buffer
-
-	float clk_div = (48 * 1000 * 1000) / (AUDIO_SAMPLE_RATE * (AUDIO_CHANNEL_COUNT)); //need to include the brightness potentiometer
+	float clk_div = (48 * 1000 * 1000) / (AUDIO_SAMPLE_RATE * (AUDIO_CHANNEL_COUNT));
 	adc_set_clkdiv(clk_div - 1.0f);
-		
-	adc_fifo_setup(true, true, 1, false, false);
+	// DREQ when >= N samples in ADC FIFO (was 1). Higher N = fewer DMA wakeups and less
+	// bus contention with video capture. Continuous ADC DMA at thresh 1 was enough to stall
+	// the pixel SM RX path and drop irq ticks → intermittent ±1 px H shift; disabling
+	// dma_channel_start below made video rock-solid.
+	// ADC FIFO is 4 deep — use 4 so DREQ asserts when full and DMA can burst-drain.
+	adc_fifo_setup(true, true, 4, false, false);
 
+	// RP2040: when two DMA channels are ready, the *lower channel number* wins.
+	// Prefer high numbers for audio so video lookup/write (claimed earlier, low #) win.
+	// Fall back to claim_unused if 10/11 already taken.
+	if (!dma_channel_is_claimed(10) && !dma_channel_is_claimed(11)) {
+		dma_channel_claim(10);
+		dma_channel_claim(11);
+		adc_dma_chan_sample = 10;
+		adc_dma_chan_control = 11;
+	} else {
+		adc_dma_chan_sample = dma_claim_unused_channel(true);
+		adc_dma_chan_control = dma_claim_unused_channel(true);
+	}
 
-	//
-	//adc dma config
-	//
-	adc_dma_chan_sample = dma_claim_unused_channel(true);	
-	adc_dma_chan_control = dma_claim_unused_channel(true);
-    
     printf("%s: adc_dma_chan_sample: %d\n", __func__, adc_dma_chan_sample);
     printf("%s: adc_dma_chan_control: %d\n", __func__, adc_dma_chan_control);
 
@@ -539,17 +621,17 @@ void config_audio()
 	channel_config_set_read_increment(&adc_dma_config_sample, false);
 	channel_config_set_write_increment(&adc_dma_config_sample, true);
 	channel_config_set_dreq(&adc_dma_config_sample, DREQ_ADC);
-	channel_config_set_ring(&adc_dma_config_sample, true, AUDIO_BUFFER_BITS+1); //+1 ???? for 2 channels??? idk
+	// Ring size = 1<<AUDIO_DMA_RING_BITS bytes == sizeof(audio_buffer); see buffer align.
+	channel_config_set_ring(&adc_dma_config_sample, true, AUDIO_DMA_RING_BITS);
 	channel_config_set_chain_to(&adc_dma_config_sample, adc_dma_chan_control);
 	channel_config_set_enable(&adc_dma_config_sample, true);
 
-	dma_channel_configure(adc_dma_chan_sample, 
-		&adc_dma_config_sample, 
-		audio_buffer, 
-		&adc_hw->fifo, 
-		AUDIO_BUFFER_SIZE, 
+	dma_channel_configure(adc_dma_chan_sample,
+		&adc_dma_config_sample,
+		audio_buffer,
+		&adc_hw->fifo,
+		AUDIO_BUFFER_SIZE,
 		false);
-
 
 	dma_channel_config adc_dma_config_control = dma_channel_get_default_config(adc_dma_chan_control);
 	channel_config_set_transfer_data_size(&adc_dma_config_control, DMA_SIZE_32);
@@ -559,22 +641,20 @@ void config_audio()
 	channel_config_set_chain_to(&adc_dma_config_control, adc_dma_chan_sample);
 	channel_config_set_enable(&adc_dma_config_control, true);
 
-	dma_channel_configure(adc_dma_chan_control, 
-		&adc_dma_config_control, 
-		&dma_hw->ch[adc_dma_chan_sample].al2_write_addr_trig, 
-		&audio_buffer_addr, 
-		1, 
+	dma_channel_configure(adc_dma_chan_control,
+		&adc_dma_config_control,
+		&dma_hw->ch[adc_dma_chan_sample].al2_write_addr_trig,
+		&audio_buffer_addr,
+		1,
 		false);
 
-
 	dma_channel_start(adc_dma_chan_control);
-    
-	//timer for sending dvi audio
+
+	// Default alarm pool is on core0 (from early sleep_ms). Do not create a core1 pool —
+	// soft-timer IRQs on the DVI encode core break libdvi.
 	add_repeating_timer_ms(1, dvi_audio_timer_callback_dma, NULL, &dvi_audio_timer);
 
 	adc_run(true);
-	
-
 }
 
 
@@ -607,35 +687,15 @@ void core1_main()
 	dvi_audio_sample_buffer_set(&dvi0, dvi_audio_buffer, DVI_AUDIO_BUFFER_SIZE);
 	dvi_set_audio_freq(&dvi0, AUDIO_SAMPLE_RATE, DVI_AUDIO_CTS, 6272);
 
-
-	//configure audio events on current core
+	// ADC + fill timer setup on this core; fill IRQ still runs on core0 (default pool).
 	config_audio();
 
-
-	while(true)
-	{
-		
-		/*if(last_gg)
-		{
-			printf("starting DVI in GG mode\n");
-			dvi0.vertical_repeat = DVI_VERTICAL_REPEAT_GG;
-			dvi_register_irqs_this_core(&dvi0, DVI_DMA_IRQ);
-			dvi_start(&dvi0);
-			dvi_scanbuf_main_12bpp_noqueue_gg(&dvi0, framebuffer, framebuffer2, dma_chan_fb1_write, dma_chan_fb2_write);
-			printf("stopping DVI in GG mode\n");
-		}
-		else*/
-		{
-			printf("%s: starting DVI in SMS mode\n", __func__);
-            //printf("starting DVI in SMS mode\n");
-			dvi0.vertical_repeat = DVI_VERTICAL_REPEAT_SMS;
-			dvi_register_irqs_this_core(&dvi0, DVI_DMA_IRQ);
-			dvi_start(&dvi0);
-			//dvi_scanbuf_main_12bpp_noqueue_sms(&dvi0, framebuffer, framebuffer2, dma_chan_fb1_write, dma_chan_fb2_write);
-            dvi_scanbuf_main_12bpp_noqueue_sms(&dvi0, IMAGE_DATA);
-			printf("%s: stopping DVI in SMS mode\n", __func__);
-            //printf("stopping DVI in SMS mode\n");
-		}
+	while (true) {
+		// Avoid printf on core1 — USB stdio is not multicore-safe and burns stack.
+		dvi0.vertical_repeat = DVI_VERTICAL_REPEAT_SMS;
+		dvi_register_irqs_this_core(&dvi0, DVI_DMA_IRQ);
+		dvi_start(&dvi0);
+		dvi_scanbuf_main_12bpp_noqueue_sms(&dvi0, IMAGE_DATA);
 		dvi_stop(&dvi0);
 	}
 
@@ -660,20 +720,44 @@ static inline void flash_adc_program_init(PIO pio, uint sm, uint offset, uint sa
 }
 */
 
-static inline void vsync_detector_program_init(PIO pio, uint sm, uint offset, uint syncInPin) {
+static inline void vsync_detector_program_init(PIO pio, uint sm, uint offset, uint syncInPin, uint debugOutPin) {
+
+
+    pio_gpio_init(pio, syncInPin);
+    pio_gpio_init(pio, debugOutPin);
+
+    pio_sm_config c = vsync_detector_program_get_default_config(offset);
+    sm_config_set_in_pins(&c, syncInPin);
+    sm_config_set_set_pins(&c, debugOutPin, 1);
+    pio_sm_set_consecutive_pindirs(pio, sm, syncInPin, 1, false);
+    pio_sm_set_consecutive_pindirs(pio, sm, debugOutPin, 1, true);
+    sm_config_set_jmp_pin(&c, syncInPin);
+
+    sm_config_set_clkdiv(&c, 1);
+
+    // Initialize and enable the state machine.
+    pio_sm_init(pio, sm, offset, &c);
+
+    pio_sm_set_jmp_pin(pio, sm, syncInPin);
+    
+    //pio_sm_set_enabled(pio, sm, true);
+}
+
+/*
+static inline void hsync_handler_program_init(PIO pio, uint sm, uint offset, uint syncInPin) {
 
 
     pio_gpio_init(pio, syncInPin);
     
 
-    pio_sm_config c = vsync_detector_program_get_default_config(offset);
+    pio_sm_config c = hsync_handler_program_get_default_config(offset);
     //sm_config_set_set_pins(&c, outPin, 1);
     //sm_config_set_out_pins(&c, outPin, 1);
     sm_config_set_in_pins(&c, syncInPin);
     //pio_gpio_init(pio, outPin);
     //pio_sm_set_consecutive_pindirs(pio, sm, outPin, 1, true);
     pio_sm_set_consecutive_pindirs(pio, sm, syncInPin, 1, false);
-    sm_config_set_jmp_pin(&c, syncInPin);
+    //sm_config_set_jmp_pin(&c, syncInPin);
     //sm_config_set_clkdiv(&c, 2); // 133/2 = 66.5MHz
     //sm_config_set_clkdiv(&c, 3); 
     //sm_config_set_clkdiv(&c, (DVI_TIMING.bit_clk_khz / sms_clock_pal_khz));
@@ -686,34 +770,64 @@ static inline void vsync_detector_program_init(PIO pio, uint sm, uint offset, ui
     // Initialize and enable the state machine.
     pio_sm_init(pio, sm, offset, &c);
 
-    pio_sm_set_jmp_pin(pio, sm, syncInPin);
-    
+    //pio_sm_set_jmp_pin(pio, sm, syncInPin);
     //pio_sm_set_enabled(pio, sm, true);
 }
+*/
 
-static inline void pio_6bpp_color_read_program_init(PIO pio, uint sm, uint offset, uint startPin) {
+// Merged line+pixel capture (sample + SET mux + old line free-run clkdiv).
+static inline void pio_6bpp_color_read_program_init(PIO pio, uint sm, uint offset, uint startPin, uint countPins) {
     pio_sm_config c = pio_6bpp_color_read_program_get_default_config(offset);
-    //sm_config_set_in_pins(&c, startPin);
-    //pio_sm_set_consecutive_pindirs(pio, sm, startPin, 6, false);
-    //sm_config_set_in_shift(&c, false, true, 6);
+    sm_config_set_in_pins(&c, startPin);
+    pio_sm_set_consecutive_pindirs(pio, sm, startPin, countPins, false);
 
-    //sm_config_set_clkdiv(&c, 1);
-    //sm_config_set_clkdiv(&c, (DVI_TIMING.bit_clk_khz / sms_clock_pal_khz));
-    
-    pio_gpio_init(pio, SWITCH_DRAIN_PIN);
-    pio_sm_set_consecutive_pindirs(pio, sm, SWITCH_DRAIN_PIN, 1, true);
-    sm_config_set_set_pins(&c, SWITCH_DRAIN_PIN, 1);
+    // Left-shift: one 3-bit thermo per channel. Autopush @3 → DMA → map SM.
+    // (Was autopush @27 packing 3×9 therm for core1 LUT.)
+    sm_config_set_in_shift(&c, false, true, 3);
 
+    // SPDT mux on SET (3 consecutive GPIOs from SWITCH_R_PIN).
+    pio_gpio_init(pio, SWITCH_R_PIN);
+    pio_gpio_init(pio, SWITCH_G_PIN);
+    pio_gpio_init(pio, SWITCH_B_PIN);
+    pio_sm_set_consecutive_pindirs(pio, sm, SWITCH_R_PIN, 3, true);
+    sm_config_set_set_pins(&c, SWITCH_R_PIN, 3);
+
+    // Same free-run timebase as the old line SM (pixel SM was clkdiv 1, paced by irq [18]).
     //float clockdiv = (float)(DVI_TIMING.bit_clk_khz / sms_clock_pal_khz) / 2.f;
     float clockdiv = (float)(DVI_TIMING.bit_clk_khz / sms_clock_khz) / 2.f;
     sm_config_set_clkdiv(&c, clockdiv);
-    printf("%s: Pixel ClockDiv: %f\n", __func__, clockdiv);
+    printf("%s: Capture ClockDiv: %f\n", __func__, clockdiv);
 
-    // Initialize and enable the state machine.
+    // Do NOT FJOIN_RX here: config_pio preloads Y via TX put+pull.
+    // RX join is applied after that preload (see config_pio).
+    //sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_RX);
+
     pio_sm_init(pio, sm, offset, &c);
 
-    pio_sm_set_set_pins(pio, sm, SWITCH_DRAIN_PIN, 1);
+    // Idle with blue path selected (end of each pixel body).
+    pio_sm_exec(pio, sm, pio_encode_set(pio_pins, 0b001));
 }
+
+/*
+// --- old line-only init (for undo) ---
+// static inline void pio_6bpp_color_read_program_init(PIO pio, uint sm, uint offset, uint startPin) {
+//     pio_sm_config c = pio_6bpp_color_read_program_get_default_config(offset);
+//     //sm_config_set_in_pins(&c, startPin);
+//     //pio_sm_set_consecutive_pindirs(pio, sm, startPin, 6, false);
+//     //sm_config_set_in_shift(&c, false, true, 6);
+//     //sm_config_set_clkdiv(&c, 1);
+//     //sm_config_set_clkdiv(&c, (DVI_TIMING.bit_clk_khz / sms_clock_pal_khz));
+//     //pio_gpio_init(pio, SWITCH_DRAIN_PIN);
+//     //pio_sm_set_consecutive_pindirs(pio, sm, SWITCH_DRAIN_PIN, 1, true);
+//     //sm_config_set_set_pins(&c, SWITCH_DRAIN_PIN, 1);
+//     //float clockdiv = (float)(DVI_TIMING.bit_clk_khz / sms_clock_pal_khz) / 2.f;
+//     float clockdiv = (float)(DVI_TIMING.bit_clk_khz / sms_clock_khz) / 2.f;
+//     sm_config_set_clkdiv(&c, clockdiv);
+//     printf("%s: Pixel ClockDiv: %f\n", __func__, clockdiv);
+//     pio_sm_init(pio, sm, offset, &c);
+//     //pio_sm_set_set_pins(pio, sm, SWITCH_DRAIN_PIN, 1);
+// }
+*/
 
 /*
 static inline void pio_6bpp_color_read_line_program_init(PIO pio, uint sm, uint offset) {
@@ -727,59 +841,42 @@ static inline void pio_6bpp_color_read_line_program_init(PIO pio, uint sm, uint 
 }
 */
 
+/*
+// --- old separate pixel SM init (program removed from .pio; kept for undo) ---
 static inline void pio_6bpp_color_read_pixel_program_init(PIO pio, uint sm, uint offset, uint startPin, uint countPins) {
-    
-    
     pio_sm_config c = pio_6bpp_color_read_pixel_program_get_default_config(offset);
     sm_config_set_in_pins(&c, startPin);
     pio_sm_set_consecutive_pindirs(pio, sm, startPin, countPins, false);
-
-    sm_config_set_in_shift(&c, false, true, 32);
-    //sm_config_set_in_shift(&c, false, true, 6);
-
-    //sm_config_set_sideset_pins(&c, RED_NOT_ENABLE_PIN);
-    
+    sm_config_set_in_shift(&c, false, true, 27);
     pio_gpio_init(pio, SWITCH_R_PIN);
     pio_gpio_init(pio, SWITCH_G_PIN);
     pio_gpio_init(pio, SWITCH_B_PIN);
-    //pio_gpio_init(pio, SWITCH_GB_PIN);
-
-
     pio_sm_set_consecutive_pindirs(pio, sm, SWITCH_R_PIN, 3, true);
-    sm_config_set_sideset_pins(&c, SWITCH_R_PIN);
-    
-    //pio_gpio_init(pio, SWITCH_DRAIN_PIN);
-    //pio_sm_set_consecutive_pindirs(pio, sm, SWITCH_DRAIN_PIN, 1, true);
-    //sm_config_set_set_pins(&c, SWITCH_DRAIN_PIN, 1);
-
-    //sm_config_set_clkdiv(&c, (DVI_TIMING.bit_clk_khz / sms_clock_pal_khz));
+    sm_config_set_set_pins(&c, SWITCH_R_PIN, 3);
     sm_config_set_clkdiv(&c, 1.0f);
-
-    
-    //float clockdiv = (float)(DVI_TIMING.bit_clk_khz / sms_clock_pal_khz) / 2.f;
-    //printf("Read Pixel ClockDiv: %f\n", clockdiv);
-    //sm_config_set_clkdiv(&c, clockdiv);
-
-    // Initialize and enable the state machine.
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_RX);
     pio_sm_init(pio, sm, offset, &c);
-    
-    //pio_sm_set_set_pins(pio, sm, SWITCH_DRAIN_PIN, 1);
-
+    pio_sm_exec(pio, sm, pio_encode_set(pio_pins, 0b001));
 }
+*/
 
 
 void claim_pio_sm()
 {
-	pio_sm_claim(vidPIO, sm_sync);
+	pio_sm_claim(vidPIO, sm_vsync);
+	//pio_sm_claim(vidPIO, sm_hsync);
     pio_sm_claim(vidPIO, sm_read);
+    //pio_sm_claim(vidPIO, sm_map); // old: map on pio0
+    pio_sm_claim(mapPIO, sm_map);
     //pio_sm_claim(vidPIO, sm_read_line);
-    pio_sm_claim(vidPIO, sm_read_pixel);
+    //pio_sm_claim(vidPIO, sm_read_pixel);
 }
 
 void config_pio()
 {
 
-    offset_sync_program = pio_add_program(vidPIO, &vsync_detector_program);
+    offset_vsync_program = pio_add_program(vidPIO, &vsync_detector_program);
+    //offset_hsync_program = pio_add_program(vidPIO, &hsync_handler_program);
     //uint sm_sync = pio_claim_unused_sm(vidPIO, true);
     
 
@@ -787,69 +884,51 @@ void config_pio()
 
     // PIO pixelReadPIO = pio1;
     offset_read_program = pio_add_program(vidPIO, &pio_6bpp_color_read_program);
+    // Map on pio1 @ .origin 2 (DVI serialiser takes pio1 IM 0–1 later on core1).
+    //offset_map_program = pio_add_program(vidPIO, &pio_therm_map_program);
+    offset_map_program = pio_add_program(mapPIO, &pio_therm_map_program);
     
 
     //offset_read_line_program = pio_add_program(vidPIO, &pio_6bpp_color_read_line_program);
-
-    
-    offset_read_pixel_program = pio_add_program(vidPIO, &pio_6bpp_color_read_pixel_program);
-    
+    //offset_read_pixel_program = pio_add_program(vidPIO, &pio_6bpp_color_read_pixel_program);
 
     /*for (uint i=0; i<6; i++) {
         gpio_set_input_enabled(RGB_IN_START_PIN+i, true);
     }*/
 
+    // gpio / program inits first — pio_sm_init clears X/Y/ISR, so preloads must come *after*.
+    //pio_6bpp_color_read_pixel_program_init(vidPIO, sm_read_pixel, offset_read_pixel_program, RED_ADC_IN_PIN, ADC_PIN_COUNT);
+    //pio_6bpp_color_read_line_program_init(vidPIO, sm_read_line, offset_read_line_program);
+    //pio_6bpp_color_read_program_init(vidPIO, sm_read, offset_read_program, RED_ADC_IN_PIN); // old line-only
+    pio_6bpp_color_read_program_init(vidPIO, sm_read, offset_read_program, RED_ADC_IN_PIN, ADC_PIN_COUNT);
+    //pio_therm_map_program_init(vidPIO, sm_map, offset_map_program);
+    pio_therm_map_program_init(mapPIO, sm_map, offset_map_program);
 
-    // Force 224 vertical sync in vsync register
-    //pio_sm_put_blocking(vidPIO, sm_sync, 223);
-    pio_sm_put_blocking(vidPIO, sm_sync, scanlines_in_active_area-1);
-    pio_sm_exec_wait_blocking(vidPIO, sm_sync, pio_encode_pull(false, true));
-    pio_sm_exec_wait_blocking(vidPIO, sm_sync, pio_encode_mov(pio_y, pio_osr));
+    //hsync_handler_program_init(vidPIO, sm_hsync, offset_hsync_program, SYNC_IN_PIN);
+    vsync_detector_program_init(vidPIO, sm_vsync, offset_vsync_program, SYNC_IN_PIN, VSYNC_DEBUG_PIN);
 
+    // vsync_detector: Y = capture line count - 1 (overscan + active, pad to %5==0).
+    // jmp x-- runs (N+1) times when X starts at N. (ISR skip preload removed.)
+    //pio_sm_put_blocking(vidPIO, sm_vsync, sms_v_lines_to_skip - 1);
+    //pio_sm_exec_wait_blocking(vidPIO, sm_vsync, pio_encode_pull(false, true));
+    //pio_sm_exec_wait_blocking(vidPIO, sm_vsync, pio_encode_mov(pio_isr, pio_osr));
+    //pio_sm_put_blocking(vidPIO, sm_vsync, sms_pixel_height - 1);
+    pio_sm_put_blocking(vidPIO, sm_vsync, scanlines_in_active_area - 1);
+    pio_sm_exec_wait_blocking(vidPIO, sm_vsync, pio_encode_pull(false, true));
+    pio_sm_exec_wait_blocking(vidPIO, sm_vsync, pio_encode_mov(pio_y, pio_osr));
 
-    // force 320 pixels wide into hsync
-    //pio_sm_put_blocking(vidPIO, sm_read, 63);
-    pio_sm_put_blocking(vidPIO, sm_read, pixels_in_scanline-1);
+    // Capture SM: Y = pixels per line - 1 (mov x,y each line; was line SM only)
+    // Must preload while TX FIFO still exists (FJOIN_RX steals TX → put would hang).
+    pio_sm_put_blocking(vidPIO, sm_read, pixels_in_scanline - 1);
     pio_sm_exec_wait_blocking(vidPIO, sm_read, pio_encode_pull(false, true));
     pio_sm_exec_wait_blocking(vidPIO, sm_read, pio_encode_mov(pio_y, pio_osr));
 
+    // Now steal TX for deeper RX (old pixel SM had join from init; line SM did the put).
+    hw_set_bits(&vidPIO->sm[sm_read].shiftctrl, PIO_SM0_SHIFTCTRL_FJOIN_RX_BITS);
+    pio_sm_clear_fifos(vidPIO, sm_read);
 
-    //pio_sm_put_blocking(vidPIO, sm_read_line, pixels_in_scanline-1);
-    //pio_sm_exec_wait_blocking(vidPIO, sm_read_line, pio_encode_pull(false, true));
-    //pio_sm_exec_wait_blocking(vidPIO, sm_read_line, pio_encode_mov(pio_y, pio_osr));
-
-
-    uint32_t lut_address = ((uint32_t)SIX_BIT_LUT) >> 9;
-    pio_sm_put_blocking(vidPIO, sm_read_pixel, lut_address);
-    pio_sm_exec_wait_blocking(vidPIO, sm_read_pixel, pio_encode_pull(false, true));
-    pio_sm_exec_wait_blocking(vidPIO, sm_read_pixel, pio_encode_mov(pio_y, pio_osr));
-
-
-    //pio_6bpp_color_read_pixel_program_init(vidPIO, sm_pixels_read, offset_pixels_read, RGB_IN_START_PIN);
-    //pio_6bpp_color_read_program_init(vidPIO, sm_pixels, offset_pixels, RGB_IN_START_PIN);
-
-    //gpio_set_input_enabled(RED_NOT_ENABLE_PIN, true);
-    //gpio_set_input_enabled(GREEN_NOT_ENABLE_PIN, true);
-    //gpio_set_input_enabled(BLUE_NOT_ENABLE_PIN, true);
-    //pio_gpio_init(vidPIO, RED_NOT_ENABLE_PIN); 
-    //pio_gpio_init(vidPIO, GREEN_NOT_ENABLE_PIN); 
-    //pio_gpio_init(vidPIO, BLUE_NOT_ENABLE_PIN); 
-
-    //pio_sm_set_consecutive_pindirs(vidPIO, sm_pixels_read, RED_NOT_ENABLE_PIN, 3, true);
-
-
-    //gpio_set_pulls(RED_ADC_IN_PIN, false, true);
-    //gpio_set_pulls(RED_ADC_IN_PIN+1, false, true);
-    //gpio_set_pulls(RED_ADC_IN_PIN+2, false, true);
-	
-
-
-    pio_6bpp_color_read_pixel_program_init(vidPIO, sm_read_pixel, offset_read_pixel_program, RED_ADC_IN_PIN, ADC_PIN_COUNT);
-    //pio_6bpp_color_read_line_program_init(vidPIO, sm_read_line, offset_read_line_program);
-    pio_6bpp_color_read_program_init(vidPIO, sm_read, offset_read_program, RED_ADC_IN_PIN);
-
-    vsync_detector_program_init(vidPIO, sm_sync, offset_sync_program, SYNC_IN_PIN);
-
+    // Map SM: autopull feeds OSR from TX; no preload.
+    pio_sm_clear_fifos(mapPIO, sm_map);
 
     //PIO adcPIO = pio1;
     //uint offset_flashadc = pio_add_program(adcPIO, &flash_adc_program);
@@ -878,8 +957,6 @@ void config_pio()
 
 
 
-volatile uint32_t * write_chan_write_address_pointer;
-
 void claim_dma()
 {
 	for(uint32_t c = 0; c < 12; c++) {
@@ -887,129 +964,122 @@ void claim_dma()
     	dma_channel_unclaim(c);
 	}
 
-	//DVI code uses claim_unused_channel, so we must as well, instead of explicitly picking DMA channels
-	//DVI audio also claims 2 dma channels
-    dma_chan_lookup_capture = dma_claim_unused_channel(true);
-    dma_chan_write_capture = dma_claim_unused_channel(true);
-    dma_chan_lookup_reset = dma_claim_unused_channel(true);
-    dma_chan_write_reset = dma_claim_unused_channel(true);
+	// DVI / audio claim later via claim_unused. Prefer low numbers for video (higher prio).
+	// Order: map_in (capture drain) first, then FB fill — lower ch # = higher bus prio.
+    dma_chan_map_in = dma_claim_unused_channel(true);
+    //dma_chan_map_in_reset = dma_claim_unused_channel(true); // old count-chain reloader
+    dma_chan_capture = dma_claim_unused_channel(true);
+    //dma_chan_reset = dma_claim_unused_channel(true); // old write_addr chain reloader
     
-    printf("%s: dma_chan_lookup_capture: %d\n", __func__, dma_chan_lookup_capture);
-    printf("%s: dma_chan_write_capture: %d\n", __func__, dma_chan_write_capture);
-    printf("%s: dma_chan_lookup_reset: %d\n", __func__, dma_chan_lookup_reset);    
-    printf("%s: dma_chan_write_reset: %d\n", __func__, dma_chan_write_reset);
+    printf("%s: dma_chan_map_in: %d\n", __func__, dma_chan_map_in);
+    //printf("%s: dma_chan_map_in_reset: %d\n", __func__, dma_chan_map_in_reset);
+    printf("%s: dma_chan_capture (FB): %d\n", __func__, dma_chan_capture);
+    //printf("%s: dma_chan_reset: %d\n", __func__, dma_chan_reset);
 }
 
 void config_dma()
 {
-    // Get a free dma channel, panic() if there are none
-    //dma_chan_capture = dma_claim_unused_channel(true);
-    //dma_chan_reset = dma_claim_unused_channel(true);
-    
-    
-    write_chan_write_address_pointer = &(dma_hw->ch[dma_chan_write_capture].al3_read_addr_trig);
+    // Path: capture RX --map_in--> map TX; map RX --capture--> IMAGE_DATA (5×6bpp words).
+    //
+    // Policy A: one-shot per field. No end-of-count chain reload.
+    // Each accepted V (PIO irq 1) aborts + rearms both channels from IMAGE_DATA base.
+    //
+    // --- previous count-chain reload (undo) ---
+    // TRANS_COUNT writes set RELOAD; reloaders re-triggered via al1/al2 aliases.
+    // Do NOT use multi-word control transfers with address increment.
 
-    dma_channel_config lookup_config = dma_channel_get_default_config(dma_chan_lookup_capture);
-    channel_config_set_transfer_data_size(&lookup_config, DMA_SIZE_32);
-    channel_config_set_read_increment(&lookup_config, false); // We will pull from the RX FIFO, so don't move read ptr
-    channel_config_set_write_increment(&lookup_config, false);
-    channel_config_set_dreq(&lookup_config, pio_get_dreq(vidPIO, sm_read_pixel, false));
-    channel_config_set_chain_to(&lookup_config, dma_chan_lookup_reset);
-    channel_config_set_enable(&lookup_config, true);
+    // --- Relay: capture RX → map TX ---
+    // PIO RX/TX FIFOs are always 32-bit entries (autopush@3 still pushes a full
+    // word with data in the low bits). DMA_SIZE_8 would NOT match FIFO access.
+    // Counts: CAPTURE_SAMPLES_PER_FRAME = pixels*3; FB words = pixels/5.
+    dma_channel_config c_in = dma_channel_get_default_config(dma_chan_map_in);
+    channel_config_set_transfer_data_size(&c_in, DMA_SIZE_32);
+    channel_config_set_read_increment(&c_in, false);
+    channel_config_set_write_increment(&c_in, false);
+    channel_config_set_dreq(&c_in, pio_get_dreq(vidPIO, sm_read, false));
+    // channel_config_set_chain_to(&c_in, dma_chan_map_in_reset); // old continuous wrap
+    channel_config_set_chain_to(&c_in, dma_chan_map_in); // self = no chain (one-shot)
+    channel_config_set_enable(&c_in, true);
     dma_channel_configure(
-        dma_chan_lookup_capture,                                        // Channel to be configured
-        &lookup_config,                                                 // The configuration we just created
-        write_chan_write_address_pointer,                               // The initial write address
-        &vidPIO->rxf[sm_read_pixel],                                        // The initial read address
-        IMAGE_SIZE_PIXELS,                                              // Number of transfers.
-        false                                                           // Do not start immediately.
+        dma_chan_map_in,
+        &c_in,
+        &mapPIO->txf[sm_map],
+        &vidPIO->rxf[sm_read],
+        CAPTURE_SAMPLES_PER_FRAME,
+        false
     );
 
-    
-    dma_channel_config write_config = dma_channel_get_default_config(dma_chan_write_capture);
-    channel_config_set_transfer_data_size(&write_config, DMA_SIZE_8);
-    channel_config_set_read_increment(&write_config, true); // We will pull from the RX FIFO, so don't move read ptr
-    channel_config_set_write_increment(&write_config, true);
-    //channel_config_set_dreq(&write_config, DREQ_FORCE);
-    channel_config_set_enable(&write_config, true);
-    dma_channel_configure(
-        dma_chan_write_capture,                         // Channel to be configured
-        &write_config,                                  // The configuration we just created
-        IMAGE_DATA,                                     // The initial write address
-        NULL,                                           // The initial read address
-        1,                                              // Number of transfers.
-        false                                           // Do not start immediately.
-    );
+    // --- old map_in count reloader (undo) ---
+    // dma_channel_config c_in_rst = dma_channel_get_default_config(dma_chan_map_in_reset);
+    // ... writes al1_transfer_count_trig from map_in_transfer_count ...
 
-
-    dma_channel_config c2 = dma_channel_get_default_config(dma_chan_lookup_reset);
-    channel_config_set_transfer_data_size(&c2, DMA_SIZE_32);
-    channel_config_set_read_increment(&c2, false); // We will pull from the RX FIFO, so don't move read ptr
-    channel_config_set_write_increment(&c2, false);
-    channel_config_set_chain_to(&c2, dma_chan_write_reset);
-    channel_config_set_enable(&c2, true);
-    dma_channel_configure(
-        dma_chan_lookup_reset,                                      // Channel to be configured
-        &c2,                                                        // The configuration we just created
-        &(dma_hw->ch[dma_chan_lookup_capture].write_addr),          // The initial write address
-        &write_chan_write_address_pointer,                          // The initial read address
-        1,                                          // Number of transfers.
-        false                                                       // Do not start immediately.
-    );
-
-    dma_channel_config c3 = dma_channel_get_default_config(dma_chan_write_reset);
-    channel_config_set_transfer_data_size(&c3, DMA_SIZE_32);
-    channel_config_set_read_increment(&c3, false); // We will pull from the RX FIFO, so don't move read ptr
-    channel_config_set_write_increment(&c3, false);
-    channel_config_set_chain_to(&c3, dma_chan_lookup_capture);
-    channel_config_set_enable(&c3, true);
-    dma_channel_configure(
-        dma_chan_write_reset,                                 // Channel to be configured
-        &c3,                                             // The configuration we just created
-        &(dma_hw->ch[dma_chan_write_capture].write_addr),     // The initial write address
-        &IMAGE_DATA_ADDRESS,                            // The initial read address
-        1,                                              // Number of transfers.
-        false                                           // Do not start immediately.
-    );
-
-
-/*
+    // --- FB: map RX → IMAGE_DATA ---
     dma_channel_config c = dma_channel_get_default_config(dma_chan_capture);
-    channel_config_set_transfer_data_size(&c, DMA_SIZE_8);
-    channel_config_set_read_increment(&c, false); // We will pull from the RX FIFO, so don't move read ptr
+    channel_config_set_transfer_data_size(&c, DMA_SIZE_32);
+    channel_config_set_read_increment(&c, false);
     channel_config_set_write_increment(&c, true);
-    //channel_config_set_dreq(&c, pio_get_dreq(vidPIO, sm_pixels, false));
-    channel_config_set_dreq(&c, pio_get_dreq(vidPIO, sm_pixels_read, false));
-    channel_config_set_chain_to(&c, dma_chan_reset);
+    channel_config_set_dreq(&c, pio_get_dreq(mapPIO, sm_map, false));
+    // channel_config_set_chain_to(&c, dma_chan_reset); // old continuous wrap
+    channel_config_set_chain_to(&c, dma_chan_capture); // self = no chain (one-shot)
     channel_config_set_enable(&c, true);
     dma_channel_configure(
-        dma_chan_capture,                           // Channel to be configured
-        &c,                                 // The configuration we just created
-        IMAGE_DATA,                         // The initial write address
-        &vidPIO->rxf[sm_pixels_read],            // The initial read address
-        IMAGE_SIZE_PIXELS,                   // Number of transfers.
-        false                               // Do not start immediately.
+        dma_chan_capture,
+        &c,
+        IMAGE_DATA,
+        &mapPIO->rxf[sm_map],
+        IMAGE_SIZE_WORDS,
+        false
     );
 
+    // --- old FB write_addr reloader (undo) ---
+    // dma_channel_config c_reset = ... al2_write_addr_trig from IMAGE_DATA_ADDRESS ...
+}
 
-    dma_channel_config c2 = dma_channel_get_default_config(dma_chan_reset);
-    channel_config_set_transfer_data_size(&c2, DMA_SIZE_32);
-    channel_config_set_read_increment(&c2, false); // We will pull from the RX FIFO, so don't move read ptr
-    channel_config_set_write_increment(&c2, false);
-    channel_config_set_chain_to(&c2, dma_chan_capture);
-    channel_config_set_enable(&c2, true);
-    dma_channel_configure(
-        dma_chan_reset,                                 // Channel to be configured
-        &c2,                                             // The configuration we just created
-        &(dma_hw->ch[dma_chan_capture].write_addr),     // The initial write address
-        &IMAGE_DATA_ADDRESS,                            // The initial read address
-        1,                                              // Number of transfers.
-        false                                           // Do not start immediately.
-    );
+// V-locked frame arm: accepted CSYNC V (vsync SM irq 1) → rebase DMA + clear pack state.
+// Must finish before first line samples (rest of V tip + first H ≈ tens of µs).
+static void __not_in_flash_func(frame_arm_isr)(void)
+{
+    if (!pio_interrupt_get(vidPIO, 1)) {
+        return;
+    }
+    pio_interrupt_clear(vidPIO, 1);
+    // Drop any stale line start from a previous partial field.
+    pio_interrupt_clear(vidPIO, 0);
 
-    
-    dma_channel_start(dma_chan_capture);
-*/
+    // Stop sample traffic while FIFOs / shift state are reset.
+    pio_sm_set_enabled(vidPIO, sm_read, false);
+    pio_sm_set_enabled(mapPIO, sm_map, false);
+
+    dma_channel_abort(dma_chan_map_in);
+    dma_channel_abort(dma_chan_capture);
+
+    // Capture: clear partial autopush ISR; keep Y (pixels-1); PC → wait irq 0.
+    pio_sm_restart(vidPIO, sm_read);
+    pio_sm_clear_fifos(vidPIO, sm_read);
+    pio_sm_exec(vidPIO, sm_read, pio_encode_jmp(offset_read_program));
+
+    // Map: full re-init so 5×6 pack phase is pixel 0 (partial frame must not stick).
+    pio_therm_map_program_init(mapPIO, sm_map, offset_map_program);
+    pio_sm_clear_fifos(mapPIO, sm_map);
+
+    // One-shot full-frame transfers from IMAGE_DATA[0].
+    dma_channel_set_trans_count(dma_chan_map_in, CAPTURE_SAMPLES_PER_FRAME, true);
+    dma_channel_set_write_addr(dma_chan_capture, IMAGE_DATA, false);
+    dma_channel_set_trans_count(dma_chan_capture, IMAGE_SIZE_WORDS, true);
+
+    // Map before capture so TX is already pulling when samples arrive.
+    pio_sm_set_enabled(mapPIO, sm_map, true);
+    pio_sm_set_enabled(vidPIO, sm_read, true);
+
+    frame_arm_count++;
+}
+
+void frame_arm_irq_init(void)
+{
+    // irq set 1 in vsync_detector → pis_interrupt1 → PIO0_IRQ_0
+    pio_set_irq0_source_enabled(vidPIO, pis_interrupt1, true);
+    irq_set_exclusive_handler(PIO0_IRQ_0, frame_arm_isr);
+    irq_set_enabled(PIO0_IRQ_0, true);
 }
 
 
@@ -1178,24 +1248,30 @@ void load_config()
  
 void dma_start()
 {
-    dma_channel_start(dma_chan_lookup_capture);
+    // V-locked: first accepted V (frame_arm_isr) starts both channels.
+    // dma_channel_start(dma_chan_map_in);
+    // dma_channel_start(dma_chan_capture);
 }
 
 void dma_stop()
 {
-    dma_channel_abort(dma_chan_lookup_capture);
-    dma_channel_abort(dma_chan_write_capture);
-    dma_channel_abort(dma_chan_lookup_reset);
-    dma_channel_abort(dma_chan_write_reset);
-
+    dma_channel_abort(dma_chan_map_in);
+    //dma_channel_abort(dma_chan_map_in_reset);
+    dma_channel_abort(dma_chan_capture);
+    //dma_channel_abort(dma_chan_reset);
 }
 
 void pio_start()
 {
-    pio_sm_set_enabled(vidPIO, sm_read_pixel, true);
+    //pio_sm_set_enabled(vidPIO, sm_hsync, true);
+    // Map before capture so TX is already pulling when samples arrive.
+    //pio_sm_set_enabled(vidPIO, sm_map, true);
+    pio_sm_set_enabled(mapPIO, sm_map, true);
+    pio_sm_set_enabled(vidPIO, sm_vsync, true);
+
+    //pio_sm_set_enabled(vidPIO, sm_read_pixel, true);
     //pio_sm_set_enabled(vidPIO, sm_read_line, true);
     pio_sm_set_enabled(vidPIO, sm_read, true);
-    pio_sm_set_enabled(vidPIO, sm_sync, true);
 }
 
 void pio_stop()
@@ -1203,8 +1279,10 @@ void pio_stop()
 
 	//stop and reset pios
 	pio_set_sm_mask_enabled(vidPIO, 0b1111, false);
+	pio_sm_set_enabled(mapPIO, sm_map, false);
 
-	pio_clear_instruction_memory(vidPIO); 
+	pio_clear_instruction_memory(vidPIO);
+	// Do not clear all of pio1 — DVI serialiser lives there. Only remove map.
     
 	pio_interrupt_clear(vidPIO, 0);
 	pio_interrupt_clear(vidPIO, 1);
@@ -1216,15 +1294,20 @@ void pio_stop()
 	pio_interrupt_clear(vidPIO, 7);
 
     
-	pio_sm_clear_fifos(vidPIO, sm_read_pixel);
+	//pio_sm_clear_fifos(vidPIO, sm_read_pixel);
 	//pio_sm_clear_fifos(vidPIO, sm_read_line);
 	pio_sm_clear_fifos(vidPIO, sm_read);
-	pio_sm_clear_fifos(vidPIO, sm_sync);
+	pio_sm_clear_fifos(mapPIO, sm_map);
+	//pio_sm_clear_fifos(vidPIO, sm_hsync);
+	pio_sm_clear_fifos(vidPIO, sm_vsync);
 
-	pio_remove_program(vidPIO, &pio_6bpp_color_read_pixel_program, offset_read_pixel_program);
+	//pio_remove_program(vidPIO, &pio_6bpp_color_read_pixel_program, offset_read_pixel_program);
 	//pio_remove_program(vidPIO, &pio_6bpp_color_read_line_program, offset_read_line_program);
 	pio_remove_program(vidPIO, &pio_6bpp_color_read_program, offset_read_program);
-	pio_remove_program(vidPIO, &vsync_detector_program, offset_sync_program);
+	//pio_remove_program(vidPIO, &pio_therm_map_program, offset_map_program);
+	pio_remove_program(mapPIO, &pio_therm_map_program, offset_map_program);
+	//pio_remove_program(vidPIO, &hsync_handler_program, offset_hsync_program);
+	pio_remove_program(vidPIO, &vsync_detector_program, offset_vsync_program);
 
 }
 
@@ -1263,13 +1346,421 @@ void toggle_ntsc_pal_mode()
 
  const uint LED_PIN = 17; //PICO_DEFAULT_LED_PIN;
 
-//#define CORE1_STACK_SIZE 2048
-//static uint8_t core1_stack[2048];
+// Core1 uses default SDK stack (SCRATCH_Y). A custom 8KB stack was for audio
+// Heisenbugs; reclaim that RAM for 16-bit FB + DVI TMDS malloc.
 
-//#define CORE1_STACK_SIZE_BYTES 16384
-//static uint32_t core1_stack[CORE1_STACK_SIZE_BYTES / 4];
+#define pwm_wrap_target			1024
+#define pwm_default_level		500
+#define pwm_min_level			0 //300
+#define pwm_clk_div 			5 //16
 
-int main()
+// One R/C-filtered PWM flash-ADC threshold reference.
+typedef struct {
+	uint gpio;
+	uint slice;
+	uint chan;
+	uint16_t level;
+} pwm_ref_t;
+
+static pwm_ref_t flash_thresh_pwm[FLASH_ADC_NUM_THRESH];
+static pwm_ref_t csync_thresh_pwm;
+
+// Fallback CSYNC comparator mid (~1.65 V) if digital activity search fails.
+#define CSYNC_CALIB_DEFAULT_MV 1650
+// Per-step R/C settle before scoring digital feedback.
+#define PWM_REF_SETTLE_US 400
+// CSYNC activity: count edges over this window after settle.
+#define CSYNC_ACTIVITY_WINDOW_US 3000
+// Minimum falling edges in window to count as "active" (~15 kHz H → ~45 edges/3 ms).
+#define CSYNC_ACTIVITY_MIN_EDGES 20
+// Coarse PWM sweep step (wrap 1024).
+#define CSYNC_CALIB_PWM_STEP 16
+// Black: verify always-0 over this many H porches (~1–2 frames @ ~312 lines).
+#define BLACK_CALIB_VERIFY_LINES 400
+// Coarse sweep uses fewer lines for speed; fine uses full verify.
+#define BLACK_CALIB_COARSE_LINES 64
+#define BLACK_CALIB_SAMPLES_PER_LINE 4
+// Coarse then fine sweep of lowest flash rung.
+#define BLACK_CALIB_PWM_STEP_COARSE 8
+#define BLACK_CALIB_PWM_STEP_FINE 1
+
+static uint16_t clamp_pwm_level(uint32_t level)
+{
+	if (level < pwm_min_level) {
+		return (uint16_t)pwm_min_level;
+	}
+	if (level > pwm_wrap_target) {
+		return (uint16_t)pwm_wrap_target;
+	}
+	return (uint16_t)level;
+}
+
+// Open-loop: millivolts (0..3300) → PWM compare level for wrap full-scale ≈ 3.3 V.
+static uint16_t mv_to_pwm_level(uint32_t mv)
+{
+	if (mv > PWM_REF_MV_FULL_SCALE) {
+		mv = PWM_REF_MV_FULL_SCALE;
+	}
+	uint32_t level = (mv * (uint32_t)pwm_wrap_target + (PWM_REF_MV_FULL_SCALE / 2)) / PWM_REF_MV_FULL_SCALE;
+	return clamp_pwm_level(level);
+}
+
+// Inverse of mv_to_pwm_level for logging / applying fixed mV offsets in PWM space.
+static uint32_t pwm_level_to_mv(uint16_t level)
+{
+	return ((uint32_t)level * (uint32_t)PWM_REF_MV_FULL_SCALE + (pwm_wrap_target / 2))
+	       / (uint32_t)pwm_wrap_target;
+}
+
+static void set_pwm_ref(pwm_ref_t *ref, uint16_t level)
+{
+	level = clamp_pwm_level(level);
+	if (ref->level == level) {
+		return;
+	}
+	ref->level = level;
+	pwm_set_chan_level(ref->slice, ref->chan, level);
+}
+
+// Three flash-ADC thresholds from console black (mV), fixed 200 mV steps / 0.7 V p-p.
+// thresh[k] = black_mv + (k+1)*FLASH_ADC_STEP_MV
+static void apply_flash_adc_ref_pwms_from_black_mv(uint32_t black_mv)
+{
+	printf("%s: Applying Flash ADC Voltage Reference Levels (black=%u mV)...\n",
+	       __func__, (unsigned)black_mv);
+
+	for (uint i = 0; i < FLASH_ADC_NUM_THRESH; i++) {
+		uint32_t thresh_mv = black_mv + (uint32_t)FLASH_ADC_STEP_MV * (i + 1);
+		if (thresh_mv > black_mv + FLASH_ADC_WHITE_PP_MV) {
+			thresh_mv = black_mv + FLASH_ADC_WHITE_PP_MV;
+		}
+		uint16_t lvl = mv_to_pwm_level(thresh_mv);
+		set_pwm_ref(&flash_thresh_pwm[i], lvl);
+		printf("%s:  thresh[%u] = %u mV (pwm %u)\n",
+		       __func__, i, (unsigned)thresh_mv, (unsigned)lvl);
+	}
+}
+
+// Wait until gpio_get(pin) == want_high, or timeout_us elapses.
+static bool wait_gpio_level_us(uint pin, bool want_high, uint32_t timeout_us)
+{
+	absolute_time_t deadline = make_timeout_time_us(timeout_us);
+	const bool want = want_high;
+	while ((bool)gpio_get(pin) != want) {
+		if (time_reached(deadline)) {
+			return false;
+		}
+		tight_loop_contents();
+	}
+	return true;
+}
+
+// Falling edge on digital CSYNC: ensure we leave a high period, then catch high→low.
+// (HIGH = active video, LOW = blanking/porch on this hardware.)
+static bool wait_csync_falling_edge(uint32_t timeout_us)
+{
+	// If already in blanking, wait out to active video first so we get a real edge.
+	if (!gpio_get(SYNC_IN_PIN)) {
+		if (!wait_gpio_level_us(SYNC_IN_PIN, true, timeout_us)) {
+			return false;
+		}
+	}
+	return wait_gpio_level_us(SYNC_IN_PIN, false, timeout_us);
+}
+
+static void init_pwm_ref_gpio(pwm_ref_t *ref, uint gpio)
+{
+	ref->gpio = gpio;
+	ref->slice = pwm_gpio_to_slice_num(gpio);
+	ref->chan = pwm_gpio_to_channel(gpio);
+	ref->level = 0xFFFF; // force first set_pwm_ref to write hardware
+
+	gpio_init(gpio);
+	gpio_set_dir(gpio, GPIO_OUT);
+	gpio_set_function(gpio, GPIO_FUNC_PWM);
+	gpio_set_drive_strength(gpio, GPIO_DRIVE_STRENGTH_12MA);
+}
+
+// Init a PWM slice once (shared wrap/div for all flash-ref outputs).
+static void init_pwm_ref_slice(uint slice)
+{
+	pwm_config config = pwm_get_default_config();
+	pwm_config_set_phase_correct(&config, false);
+	pwm_config_set_clkdiv_int(&config, pwm_clk_div);
+	pwm_config_set_clkdiv_mode(&config, PWM_DIV_FREE_RUNNING);
+	pwm_config_set_wrap(&config, pwm_wrap_target);
+	pwm_init(slice, &config, true);
+}
+
+// Count falling edges on SYNC_IN over window_us (poll). Used for CSYNC activity search.
+static uint32_t count_csync_falling_edges(uint32_t window_us)
+{
+	absolute_time_t deadline = make_timeout_time_us(window_us);
+	bool prev = gpio_get(SYNC_IN_PIN);
+	uint32_t edges = 0;
+	while (!time_reached(deadline)) {
+		bool cur = gpio_get(SYNC_IN_PIN);
+		if (prev && !cur) {
+			edges++;
+		}
+		prev = cur;
+		tight_loop_contents();
+	}
+	return edges;
+}
+
+// Sweep CSYNC threshold PWM; pick ~1/3 into the activity band (bias toward sync tip).
+// Requires SYNC_IN_PIN already configured as input and csync_thresh_pwm initialized.
+static void calibrate_csync_threshold_digital(void)
+{
+	printf("%s: Calibrating CSYNC threshold (digital activity search)...\n", __func__);
+
+	int32_t pwm_lo = -1;
+	int32_t pwm_hi = -1;
+	uint32_t best_edges = 0;
+
+	for (uint32_t lvl = pwm_min_level; lvl <= (uint32_t)pwm_wrap_target; lvl += CSYNC_CALIB_PWM_STEP) {
+		set_pwm_ref(&csync_thresh_pwm, (uint16_t)lvl);
+		busy_wait_us(PWM_REF_SETTLE_US);
+
+		uint32_t edges = count_csync_falling_edges(CSYNC_ACTIVITY_WINDOW_US);
+		bool active = edges >= CSYNC_ACTIVITY_MIN_EDGES;
+		if (active) {
+			if (pwm_lo < 0) {
+				pwm_lo = (int32_t)lvl;
+			}
+			pwm_hi = (int32_t)lvl;
+			if (edges > best_edges) {
+				best_edges = edges;
+			}
+		} else if (pwm_lo >= 0) {
+			// Left the activity band — no need to keep sweeping high.
+			break;
+		}
+	}
+
+	uint16_t chosen;
+	if (pwm_lo < 0 || pwm_hi < 0) {
+		chosen = mv_to_pwm_level(CSYNC_CALIB_DEFAULT_MV);
+		printf("%s: no CSYNC activity band — using default %u mV (pwm %u)\n",
+		       __func__, (unsigned)CSYNC_CALIB_DEFAULT_MV, (unsigned)chosen);
+	} else {
+		// Third of the way from lo→hi (same bias as former ADC mid = min + range/4).
+		uint32_t span = (uint32_t)(pwm_hi - pwm_lo);
+		chosen = clamp_pwm_level((uint32_t)pwm_lo + span / 4u);
+		printf("%s: activity pwm_lo=%ld pwm_hi=%ld edges~%lu → pwm %u (~%u mV)\n",
+		       __func__, (long)pwm_lo, (long)pwm_hi, (unsigned long)best_edges,
+		       (unsigned)chosen, (unsigned)pwm_level_to_mv(chosen));
+	}
+
+	set_pwm_ref(&csync_thresh_pwm, chosen);
+	busy_wait_us(PWM_REF_SETTLE_US);
+	// Longer settle so R/C + comparator are stable before black porch gating.
+	sleep_ms(20);
+}
+
+// Sample GPIO0 only during CSYNC-low back porch after wait_csync_falling_edge.
+// Returns true only if every porch sample is 0 (always-0) across verify_lines.
+// Any high, or too many failed edges, → false. No majority vote.
+static bool flash_bit0_always_zero_on_porch(uint verify_lines)
+{
+	uint32_t lines_ok = 0;
+	uint32_t lines_fail = 0;
+	const uint fail_limit = verify_lines / 4u;
+
+	for (uint line = 0; line < verify_lines; line++) {
+		if (!wait_csync_falling_edge(BLACK_REF_EDGE_TIMEOUT_US)) {
+			lines_fail++;
+			if (lines_fail > fail_limit) {
+				return false;
+			}
+			continue;
+		}
+
+		busy_wait_us(BLACK_REF_PORCH_SETTLE_US);
+
+		if (gpio_get(SYNC_IN_PIN)) {
+			lines_fail++;
+			continue;
+		}
+
+		for (uint i = 0; i < BLACK_CALIB_SAMPLES_PER_LINE; i++) {
+			if (gpio_get(SYNC_IN_PIN)) {
+				lines_fail++;
+				goto next_line;
+			}
+			// Any high fails always-0 — black screen would show noise.
+			if (gpio_get(FLASH_ADC_BIT0_PIN)) {
+				return false;
+			}
+		}
+		lines_ok++;
+next_line:
+		;
+	}
+
+	return lines_ok >= (verify_lines * 3u) / 4u;
+}
+
+// Route one RGB channel through the SPDT analog mux so the flash-ADC
+// comparators see console video during black calib. PIO pixel capture owns
+// these pins later (sideset); CPU drive is only needed until then.
+// High = pass through (matches pio_6bpp_color_read_pixel side-set polarity).
+static void rgb_switches_select_green_for_calib(void)
+{
+	gpio_init(SWITCH_R_PIN);
+	gpio_init(SWITCH_G_PIN);
+	gpio_init(SWITCH_B_PIN);
+	gpio_set_dir(SWITCH_R_PIN, GPIO_OUT);
+	gpio_set_dir(SWITCH_G_PIN, GPIO_OUT);
+	gpio_set_dir(SWITCH_B_PIN, GPIO_OUT);
+	gpio_put(SWITCH_R_PIN, 0);
+	gpio_put(SWITCH_G_PIN, 1);
+	gpio_put(SWITCH_B_PIN, 0);
+}
+
+// Digital black search: sweep lowest flash rung PWM until porch GPIO0 is always 0
+// over ~1–2 frames. Apply fixed 200 mV steps + margin into 0.7 V p-p envelope.
+// Requires CSYNC threshold already calibrated and SYNC_IN working.
+static void calibrate_flash_adc_thresholds_digital(void)
+{
+	printf("%s: Calibrating flash-ADC black (GPIO0 always-0 on porch)...\n", __func__);
+	printf("%s: SYNC_IN gpio%d level=%d (expect toggling)\n",
+	       __func__, SYNC_IN_PIN, (int)gpio_get(SYNC_IN_PIN));
+
+	// Pass green through the analog switches; R/B off so one channel hits the comps.
+	rgb_switches_select_green_for_calib();
+	// Brief settle for switch + analog path before sampling GPIO0.
+	busy_wait_us(PWM_REF_SETTLE_US);
+
+	// Comparator bit0 as digital input for calib (PIO will reconfigure later).
+	gpio_init(FLASH_ADC_BIT0_PIN);
+	gpio_set_dir(FLASH_ADC_BIT0_PIN, GPIO_IN);
+	gpio_set_pulls(FLASH_ADC_BIT0_PIN, false, false);
+	gpio_set_input_hysteresis_enabled(FLASH_ADC_BIT0_PIN, true);
+
+	// Sweep lowest rung only; park upper rungs high so they do not matter during search.
+	set_pwm_ref(&flash_thresh_pwm[1], pwm_wrap_target);
+	set_pwm_ref(&flash_thresh_pwm[2], pwm_wrap_target);
+
+	int32_t found = -1;
+
+	// Coarse sweep low → high: first level where porch GPIO0 is always 0.
+	for (uint32_t lvl = pwm_min_level; lvl <= (uint32_t)pwm_wrap_target; lvl += BLACK_CALIB_PWM_STEP_COARSE) {
+		set_pwm_ref(&flash_thresh_pwm[0], (uint16_t)lvl);
+		busy_wait_us(PWM_REF_SETTLE_US);
+
+		if (flash_bit0_always_zero_on_porch(BLACK_CALIB_COARSE_LINES)) {
+			found = (int32_t)lvl;
+			printf("%s: coarse always-0 at pwm %u (~%u mV)\n",
+			       __func__, (unsigned)lvl, (unsigned)pwm_level_to_mv((uint16_t)lvl));
+			break;
+		}
+	}
+
+	if (found < 0) {
+		printf("%s: never always-0 (noisy/hardware?) — default black %u mV\n",
+		       __func__, (unsigned)BLACK_REF_CALIB_DEFAULT_MV);
+		apply_flash_adc_ref_pwms_from_black_mv(BLACK_REF_CALIB_DEFAULT_MV + BLACK_REF_LIFT_MV);
+		sleep_ms(20);
+		return;
+	}
+
+	// Fine search: step back one coarse step; full 1–2 frame always-0 verify.
+	uint32_t fine_start = (found > (int32_t)BLACK_CALIB_PWM_STEP_COARSE)
+	                      ? (uint32_t)found - BLACK_CALIB_PWM_STEP_COARSE
+	                      : (uint32_t)pwm_min_level;
+	int32_t fine_found = found;
+
+	for (uint32_t lvl = fine_start; lvl <= (uint32_t)found; lvl += BLACK_CALIB_PWM_STEP_FINE) {
+		set_pwm_ref(&flash_thresh_pwm[0], (uint16_t)lvl);
+		busy_wait_us(PWM_REF_SETTLE_US);
+
+		if (flash_bit0_always_zero_on_porch(BLACK_CALIB_VERIFY_LINES)) {
+			fine_found = (int32_t)lvl;
+			break;
+		}
+	}
+
+	// fine_found = lowest first-rung PWM that keeps porch always-0 (just above black).
+	// apply_flash: thresh[k] = black_mv + (k+1)*STEP
+	// → thresh[0] = transition_mv + BLACK_REF_LIFT_MV  (lift compensates PWM R/C drop).
+	uint32_t transition_mv = pwm_level_to_mv((uint16_t)fine_found);
+	uint32_t first_rung_mv = transition_mv + BLACK_REF_LIFT_MV;
+	uint32_t black_mv;
+	if (first_rung_mv > FLASH_ADC_STEP_MV) {
+		black_mv = first_rung_mv - FLASH_ADC_STEP_MV;
+	} else {
+		black_mv = 0;
+	}
+
+	printf("%s: fine always-0 pwm %ld (~%u mV); first_rung=%u mV lift=%u → black_mv=%u\n",
+	       __func__, (long)fine_found, (unsigned)transition_mv,
+	       (unsigned)first_rung_mv, (unsigned)BLACK_REF_LIFT_MV, (unsigned)black_mv);
+
+	apply_flash_adc_ref_pwms_from_black_mv(black_mv);
+	sleep_ms(20);
+}
+
+// Init all R/C-filtered PWM refs in one go:
+//   GPIO4/5/6 — flash-ADC thresholds (from black_mv)
+//   GPIO7     — CSYNC comparator threshold (from csync_mid_mv)
+// Slices: 4+5 → slice 2; 6+7 → slice 3.
+// Call with provisional values; digital calib re-applies after SYNC_IN is live.
+void config_ref_pwms(uint32_t csync_mid_mv, uint32_t black_mv)
+{
+	_Static_assert(FLASH_ADC_STEP_MV * FLASH_ADC_NUM_THRESH <= FLASH_ADC_WHITE_PP_MV,
+	               "flash ADC steps exceed white p-p envelope");
+
+	printf("%s: Configuring Voltage Reference PWMs...\n", __func__);
+
+	const uint flash_pins[FLASH_ADC_NUM_THRESH] = {
+		FLASH_THRESH_PWM_PIN_1,
+		FLASH_THRESH_PWM_PIN_2,
+		FLASH_THRESH_PWM_PIN_3,
+	};
+
+	for (uint i = 0; i < FLASH_ADC_NUM_THRESH; i++) {
+		init_pwm_ref_gpio(&flash_thresh_pwm[i], flash_pins[i]);
+	}
+	init_pwm_ref_gpio(&csync_thresh_pwm, CSYNC_THRESH_PWM_PIN);
+
+	// Unique slices across all four outputs.
+	pwm_ref_t *all_refs[FLASH_ADC_NUM_THRESH + 1] = {
+		&flash_thresh_pwm[0],
+		&flash_thresh_pwm[1],
+		&flash_thresh_pwm[2],
+		&csync_thresh_pwm,
+	};
+	const uint n_refs = FLASH_ADC_NUM_THRESH + 1;
+
+	uint slices[FLASH_ADC_NUM_THRESH + 1];
+	uint n_slices = 0;
+	for (uint i = 0; i < n_refs; i++) {
+		uint s = all_refs[i]->slice;
+		bool seen = false;
+		for (uint j = 0; j < n_slices; j++) {
+			if (slices[j] == s) {
+				seen = true;
+				break;
+			}
+		}
+		if (!seen) {
+			slices[n_slices++] = s;
+		}
+	}
+	for (uint i = 0; i < n_slices; i++) {
+		init_pwm_ref_slice(slices[i]);
+	}
+
+	apply_flash_adc_ref_pwms_from_black_mv(black_mv);
+	set_pwm_ref(&csync_thresh_pwm, mv_to_pwm_level(csync_mid_mv));
+
+	// Let R/C nodes settle before the CSYNC comparator drives SYNC_IN_PIN.
+	sleep_ms(20);
+}
+
+int main(void)
 {
     
 	vreg_set_voltage(VREG_VSEL);
@@ -1282,16 +1773,19 @@ int main()
     //init_logging();
     queue_init(&log_queue, sizeof(log_entry_t), LOG_QUEUE_LENGTH); //this prevents core0 crashing... for some strange reason??
 
+
 	sleep_ms(100);
 
 	//stdio_init_all();
     stdio_usb_init();
     
-	sleep_ms(500);
+	sleep_ms(1000);
+
 	printf("------------\n");
 	printf("RGBlast SMS\n");
 	printf("------------\n");
-	sleep_ms(10);
+    
+    //sleep_ms(1000);
 
     load_config();
 
@@ -1301,9 +1795,12 @@ int main()
     gpio_set_dir(LED_PIN, GPIO_OUT);
     gpio_put(LED_PIN, 1);
     
-    gpio_init(SWITCH_DRAIN_PIN);
+    
+    /*gpio_init(SWITCH_DRAIN_PIN);
     gpio_set_dir(SWITCH_DRAIN_PIN, GPIO_OUT);
-    gpio_put(SWITCH_DRAIN_PIN, 0);
+    gpio_put(SWITCH_DRAIN_PIN, 0);*/
+    
+
 
     gpio_init(NTSC_PAL_PIN);
     gpio_set_dir(NTSC_PAL_PIN, GPIO_OUT);
@@ -1322,9 +1819,31 @@ int main()
         gpio_put(NTSC_PAL_PIN, VDP_PAL_MODE);
     }
 
+    /*
     gpio_init(PAUSE_PIN);
     gpio_set_pulls(PAUSE_PIN, true, false);
     gpio_set_dir(PAUSE_PIN, GPIO_IN);
+    */
+
+	//sleep_ms(1000);
+
+    // 1) SYNC_IN digital input (needed for CSYNC activity search + porch gating)
+    // 2) Bring up ref PWMs with provisional defaults
+    // 3) Digital CSYNC threshold search (PWM7 via SYNC_IN activity)
+    // 4) Digital black / flash search (PWM4/5/6 via GPIO0 always-0 on CSYNC-low porch)
+    gpio_init(CSYNC_ANALOG_PIN);
+    gpio_set_pulls(CSYNC_ANALOG_PIN, false, true);
+
+    printf("%s: Configuring Digital CSYNC input...\n", __func__);
+    gpio_init(SYNC_IN_PIN);
+    gpio_set_dir(SYNC_IN_PIN, GPIO_IN);
+    gpio_set_pulls(SYNC_IN_PIN, false, false);
+    gpio_set_input_hysteresis_enabled(SYNC_IN_PIN, false);
+
+    config_ref_pwms(CSYNC_CALIB_DEFAULT_MV, BLACK_REF_CALIB_DEFAULT_MV + BLACK_REF_LIFT_MV);
+
+    calibrate_csync_threshold_digital();
+    calibrate_flash_adc_thresholds_digital();
 
 /*    
     gpio_init(RED_ADC_IN_PIN);
@@ -1346,11 +1865,6 @@ int main()
     gpio_set_pulls(USER_BTN_PIN, true, false);
 */
 
-    gpio_init(SYNC_IN_PIN);
-    gpio_set_pulls(SYNC_IN_PIN, true, true);
-    gpio_set_dir(SYNC_IN_PIN, GPIO_IN);
-    gpio_set_input_hysteresis_enabled(SYNC_IN_PIN, true);
-
 
 	sleep_ms(10);
 
@@ -1366,9 +1880,11 @@ int main()
 
     claim_dma();
     config_dma();
+    frame_arm_irq_init();
 
 	sleep_ms(10);
 
+    // DMA starts on first accepted V (frame_arm_isr); do not free-run into FB.
     dma_start();
     pio_start();
 
@@ -1381,17 +1897,7 @@ int main()
 	sleep_ms(10);
     
 	multicore_reset_core1();
-
-    //uint32_t *stack_top = (uint32_t *)(core1_stack + sizeof(core1_stack));
-    //multicore_launch_core1_with_stack(core1_main, stack_top, sizeof(core1_stack));
-
-    //uint32_t *stack_top = (uint32_t *)(core1_stack + sizeof(core1_stack));
-    //multicore_launch_core1_with_stack(core1_main, stack_top, CORE1_STACK_SIZE);
-    
-    //multicore_launch_core1_with_stack(core1_main, (uint32_t*)&core1_stack[CORE1_STACK_SIZE_BYTES / 4 - 1], CORE1_STACK_SIZE_BYTES);
-
-	multicore_launch_core1(core1_main); //libdvi core
-
+	multicore_launch_core1(core1_main);
 
     frameReady = false;
 
@@ -1406,130 +1912,121 @@ int main()
 
     frameReady = true;
     gpio_put(LED_PIN, frameReady);
-    uint32_t led_timer_interval = 500;
-    uint32_t led_timer = led_timer_interval;
+    uint32_t led_blink_us = 500 * 1000;
+    uint32_t led_next_us = time_us_32() + led_blink_us;
+
+    //added this else the led doesnt blink when not checking the pause pin????
+    //toggle_ntsc_pal_mode();
 
     while (1) {
-        //stdio_flush();
-        //process_logs();
+        // Flash-ADC / CSYNC thresholds stay at boot digital calib (audio owns ADC after).
 
-        //gpio_put(LED_PIN, true);
-        //processNextFrame();
-        //busy_wait_at_least_cycles(133);
-        //busy_wait_at_least_cycles(300);
-        //printf("test\n");
-        
-        //gpio_put(SWITCH_DRAIN_PIN, !gpio_get(SWITCH_DRAIN_PIN));
-        //bool csync = !gpio_get(SYNC_IN_PIN);
-        //gpio_put(SWITCH_DRAIN_PIN, csync);
-
-        //time_now = time_us_32();
-
-	    //sleep_ms(200);
-        //if(time_now > led_timer)
-        if(--led_timer <= 0)
-        {
+        uint32_t now = time_us_32();
+        if ((int32_t)(now - led_next_us) >= 0) {
             frameReady = !frameReady;
             gpio_put(LED_PIN, frameReady);
-            //led_timer = time_now + (20 * 1000); //200ms
-            led_timer = led_timer_interval;
+            led_next_us = now + led_blink_us;
         }
-        //sleep_ms(2);
+
+        //tight_loop_contents();
 
         
-        pause_pressed = !gpio_get(PAUSE_PIN);
-        //pause_pressed = !gpio_get(PAUSE_PIN) || !gpio_get(USER_BTN_PIN);
-        //pause_pressed = !gpio_get(USER_BTN_PIN);
+        // pause_pressed = !gpio_get(PAUSE_PIN);
+        // //pause_pressed = !gpio_get(PAUSE_PIN) || !gpio_get(USER_BTN_PIN);
+        // //pause_pressed = !gpio_get(USER_BTN_PIN);
 
-        if(pause_pressed)
-        {
+        // if(pause_pressed)
+        // {
             
-            pause_down = !pause_was_pressed;
-            pause_was_pressed = true;
+        //     pause_down = !pause_was_pressed;
+        //     pause_was_pressed = true;
 
-            pause_up = false;
-            //printf("Pause Pressed?\n");
+        //     pause_up = false;
+        //     //printf("Pause Pressed?\n");
 
-            /*if(pause_down)
-            {
-                //frameReady = !frameReady;
-                //gpio_put(LED_PIN, frameReady);
+        //     /*if(pause_down)
+        //     {
+        //         //frameReady = !frameReady;
+        //         //gpio_put(LED_PIN, frameReady);
 
-                if(pause_timeout > 0 && pause_timeout < time_now) 
-                {
-                    pause_count = 0;
-                    pause_timeout = 0;
-                }
+        //         if(pause_timeout > 0 && pause_timeout < time_now) 
+        //         {
+        //             pause_count = 0;
+        //             pause_timeout = 0;
+        //         }
             
-                //pause_timeout = 0;
+        //         //pause_timeout = 0;
                 
-                //printf("Pause Timeout!\n");
+        //         //printf("Pause Timeout!\n");
                 
-                if(pause_timeout == 0 || pause_timeout > time_now)
-                {
-                    pause_count++;
+        //         if(pause_timeout == 0 || pause_timeout > time_now)
+        //         {
+        //             pause_count++;
 
-                    //printf("%s: Pause Down! %d \n",__func__, pause_count);
+        //             //printf("%s: Pause Down! %d \n",__func__, pause_count);
                     
-                    if(pause_count == 1)
-                    {
-                        pause_timeout = time_now + (2 * 1000 * 1000);
-                    } 
+        //             if(pause_count == 1)
+        //             {
+        //                 pause_timeout = time_now + (2 * 1000 * 1000);
+        //             } 
                     
-                    if(pause_count == 2)
-                    {
-                        pause_count = 0;
-                        pause_timeout = 0;
+        //             if(pause_count == 2)
+        //             {
+        //                 pause_count = 0;
+        //                 pause_timeout = 0;
 
-                        toggle_ntsc_pal_mode();
-                        //gpio_put(LED_PIN, current_ntsc);
-                    }
-                }
-            }*/
+        //                 toggle_ntsc_pal_mode();
+        //                 //gpio_put(LED_PIN, current_ntsc);
+        //             }
+        //         }
+        //     }*/
 
-        }
-        else
-        {
-            pause_up = pause_was_pressed;
-            pause_was_pressed = false;
+        // }
+        // else
+        // {
+        //     pause_up = pause_was_pressed;
+        //     pause_was_pressed = false;
             
-            pause_down = false;
+        //     pause_down = false;
 
-            //printf("Pause Not Pressed?\n");
+        //     //printf("Pause Not Pressed?\n");
 
-            if(pause_up)
-            {
+        //     if(pause_up)
+        //     {
 
-                if(pause_timeout > 0 && pause_timeout < time_now) 
-                {
-                    pause_count = 0;
-                    pause_timeout = 0;
-                }
-                if(pause_timeout == 0 || pause_timeout > time_now)
-                {
-                    pause_count++;
+        //         if(pause_timeout > 0 && pause_timeout < time_now) 
+        //         {
+        //             pause_count = 0;
+        //             pause_timeout = 0;
+        //         }
+        //         if(pause_timeout == 0 || pause_timeout > time_now)
+        //         {
+        //             pause_count++;
 
-                    //printf("%s: Pause Up! %d \n",__func__, pause_count);
+        //             //printf("%s: Pause Up! %d \n",__func__, pause_count);
                     
-                    if(pause_count == 1)
-                    {
-                        pause_timeout = time_now + (2 * 1000 * 1000);
-                    } 
+        //             if(pause_count == 1)
+        //             {
+        //                 pause_timeout = time_now + (2 * 1000 * 1000);
+        //             } 
                     
-                    if(pause_count == 4)
-                    {
-                        pause_count = 0;
-                        pause_timeout = 0;
+        //             if(pause_count == 4)
+        //             {
+        //                 pause_count = 0;
+        //                 pause_timeout = 0;
 
-                        //commented out for testing as this seems to crash this core???
-                        toggle_ntsc_pal_mode();
+        //                 //commented out for testing as this seems to crash this core???
+        //                 toggle_ntsc_pal_mode();
 
-                        //gpio_put(LED_PIN, current_ntsc);
-                    }
-                }
-            }
+        //                 //gpio_put(LED_PIN, current_ntsc);
+        //             }
+        //         }
+        //     }
 
-        }
+        // }
+
+
+
 
         /*else if(pause_timeout > 0 && pause_timeout < time_now)
         {
@@ -1539,11 +2036,9 @@ int main()
             //printf("Pause Timeout!\n");
         }*/
 
+        //sleep_ms(1);
         
         //printf("?");
-
-        sleep_ms(1);
-    
     }
 
     return 0;

@@ -1,0 +1,45 @@
+; Thermometer 3-bit → 2-bit map (matches TWO_BIT_LUT exactly).
+; Channel-blind: one FIFO word = one 3-bit thermo (capture autopush@3 via DMA).
+; Accumulates 2-bit results; autopush @30 → 5×6bpp pixels per word.
+;
+; Single-pass LSB→MSB (highest set bit wins):
+;   bit0 set → 1, bit1 set → 2, bit2 set → 3  (overwrite)
+;
+; Autopull @3: after three out y,1 the next thermo is loaded — no explicit pull.
+; 11 words. Host is pio1 SM0 (.origin 2) so vsync can grow (field-arm irq);
+; pio1 slots 0–1 reserved for dvi_serialiser (.origin 0, 2 instr, SM1–3).
+; (Was on pio0 with vsync+capture for 12+9+11=32.)
+;
+; OUT shift right, autopull 3; IN left autopush 30.
+;
+.program pio_therm_map
+.origin 2
+.wrap_target
+    set x, 0                ; default level 0
+
+    out y, 1                ; y = bit0  (autopull fills OSR when empty / every 3 bits)
+    jmp !y bit1
+    set x, 1
+bit1:
+    out y, 1                ; y = bit1
+    jmp !y bit2
+    set x, 2
+bit2:
+    out y, 1                ; y = bit2  → shift count hits 3 → autopull next word
+    jmp !y emit
+    set x, 3
+emit:
+    in x, 2                 ; 2 mapped bits → ISR
+.wrap
+
+%c-sdk {
+static inline void pio_therm_map_program_init(PIO pio, uint sm, uint offset) {
+    pio_sm_config c = pio_therm_map_program_get_default_config(offset);
+    // OUT right, autopull every 3 bits (one thermo word per sample).
+    sm_config_set_out_shift(&c, true, true, 3);
+    // IN left, autopush every 30 bits (5 pixels × 6 bpp).
+    sm_config_set_in_shift(&c, false, true, 30);
+    sm_config_set_clkdiv(&c, 1.0f);
+    pio_sm_init(pio, sm, offset, &c);
+}
+%}

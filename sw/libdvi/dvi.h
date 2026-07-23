@@ -99,7 +99,8 @@ void dvi_start(struct dvi_inst *inst);
 void dvi_scanbuf_main_12bpp(struct dvi_inst *inst);
 //void dvi_scanbuf_main_12bpp_noqueue_gg(struct dvi_inst *inst, uint16_t *scanbuf1, uint16_t *scanbuf2, uint32_t dma_chan_fb1, uint32_t dma_chan_fb2);
 //void dvi_scanbuf_main_12bpp_noqueue_sms(struct dvi_inst *inst, uint16_t *scanbuf1, uint16_t *scanbuf2, uint32_t dma_chan_fb1, uint32_t dma_chan_fb2);
-void dvi_scanbuf_main_12bpp_noqueue_sms(struct dvi_inst *inst, char *scanbuf1);
+// scanbuf: packed 5×6bpp pixels per uint32_t (map SM); no core1 LUT.
+void dvi_scanbuf_main_12bpp_noqueue_sms(struct dvi_inst *inst, uint32_t *scanbuf1);
 
 //Stops DVI pairs generations
 void dvi_stop(struct dvi_inst *inst);
