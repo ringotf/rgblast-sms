@@ -28,6 +28,8 @@
 #include "libdvi/dvi_timing.h"
 
 #include "main.h"
+#include "tusb.h"
+#include "fb_dump.h"
 
 /*
 #include "pico/mutex.h"
@@ -466,7 +468,8 @@ void fill_framebuffer_with_test_pattern() {
 
 }
 
-
+// --- Boot splash overlay (composited in DVI, not written into capture FB) ---
+// 0xFF = transparent; else 6bpp (R2<<4)|(G2<<2)|B2. Lives in RAM; DVI blits each line.
 struct repeating_timer adc_timer;
 struct repeating_timer dvi_audio_timer;
 volatile uint16_t audio_write_pos = 0;
@@ -1045,6 +1048,12 @@ static void __not_in_flash_func(frame_arm_isr)(void)
     pio_interrupt_clear(vidPIO, 1);
     // Drop any stale line start from a previous partial field.
     pio_interrupt_clear(vidPIO, 0);
+
+    // CDC FB dump holds the FB: skip re-arm so DMA does not overwrite mid-read.
+    // DVI keeps displaying the frozen frame until hold is released.
+    if (fb_hold) {
+        return;
+    }
 
     // Stop sample traffic while FIFOs / shift state are reset.
     pio_sm_set_enabled(vidPIO, sm_read, false);
@@ -1777,13 +1786,26 @@ int main(void)
 	sleep_ms(100);
 
 	//stdio_init_all();
-    stdio_usb_init();
-    
-	sleep_ms(1000);
+	// Own TinyUSB stack (CDC only). stdio_usb expects tusb already inited when
+	// LIB_TINYUSB_DEVICE / custom descriptors are in play.
+	tusb_init();
+	stdio_usb_init();
+	fb_dump_init();
+
+	// Give host time to enumerate while background (or manual) tud_task runs.
+	for (int i = 0; i < 100; i++) {
+		tud_task();
+		sleep_ms(10);
+	}
 
 	printf("------------\n");
 	printf("RGBlast SMS\n");
+	printf("CDC FB dump: newline = one %dx%d packed RGB222 frame\n",
+		sms_pixel_width, sms_pixel_height);
+	printf("USB reset IF: picotool reboot -f  (close serial apps first)\n");
+	printf("Python: tools/sms_viewer.py COMx\n");
 	printf("------------\n");
+	fflush(stdout);
     
     //sleep_ms(1000);
 
@@ -1871,6 +1893,7 @@ int main(void)
     generate_lut();
 
     fill_framebuffer_with_test_pattern();
+    boot_logo_init(); // DVI composites over capture FB for BOOT_LOGO_MS
 
 	sleep_ms(10);
 
@@ -1884,11 +1907,9 @@ int main(void)
 
 	sleep_ms(10);
 
-    // DMA starts on first accepted V (frame_arm_isr); do not free-run into FB.
+    // DMA arms on first accepted V (frame_arm_isr); logo is a DVI overlay.
     dma_start();
     pio_start();
-
-    
 
     //pio_sm_set_enabled(adcPIO, sm_flashadc_red, true);
 
@@ -1918,14 +1939,22 @@ int main(void)
     //added this else the led doesnt blink when not checking the pause pin????
     //toggle_ntsc_pal_mode();
 
+    uint32_t usb_hb_us = time_us_32() + 2000u * 1000u;
+
     while (1) {
         // Flash-ADC / CSYNC thresholds stay at boot digital calib (audio owns ADC after).
+        // CDC packed-FB dump (core0). tud_task also runs from stdio USB background IRQ.
+        fb_dump_task();
 
         uint32_t now = time_us_32();
         if ((int32_t)(now - led_next_us) >= 0) {
             frameReady = !frameReady;
             gpio_put(LED_PIN, frameReady);
             led_next_us = now + led_blink_us;
+        }
+        if ((int32_t)(now - usb_hb_us) >= 0) {
+            usb_hb_us = now + 2000u * 1000u;
+            printf("alive mounted=%d cdc=%d\n", (int)tud_mounted(), (int)tud_cdc_connected());
         }
 
         //tight_loop_contents();

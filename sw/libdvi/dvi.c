@@ -454,6 +454,13 @@ void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_sms)(struct dvi_inst *inst, uint3
 				}
 			}
 
+			// Boot logo overlay (transparent plane; ignores capture FB).
+			boot_logo_composite_scanline(
+				&empty_scanline[pixels_border],
+				(uint16_t)(y - header_scanlines),
+				output_width
+			);
+
 			frame_tail = false;
 		} else {
 			if (!frame_tail) {

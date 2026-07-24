@@ -51,7 +51,10 @@ pico_sdk_init()
 # Add executable. Default name is the project name, version 0.1
 
 set(COMMON_SOURCES 
-    main.c 
+    main.c
+    boot_logo.c
+    usb_descriptors.c
+    fb_dump.c
 )
     
 set(COMMON_LIBRARIES
@@ -65,6 +68,7 @@ set(COMMON_LIBRARIES
         libdvi
         pico_stdlib
         pico_stdio_usb
+        tinyusb_device
 )
 
 add_executable(${project_name_ntsc} ${COMMON_SOURCES})
@@ -99,25 +103,18 @@ pico_generate_pio_header(${project_name_pal60} ${CMAKE_CURRENT_LIST_DIR}/pio_the
 
 #pico_generate_pio_header(${project_name_pal} ${CMAKE_CURRENT_LIST_DIR}/flash_adc.pio)
 
+# Required for DVI scanbuf timing (XIP was too slow → red timing lines).
 pico_set_binary_type(${project_name_ntsc} copy_to_ram)
 pico_set_binary_type(${project_name_pal} copy_to_ram)
 pico_set_binary_type(${project_name_pal60} copy_to_ram)
 
 # Add the standard include files to the build
-target_include_directories(${project_name_ntsc} PRIVATE
-  ${CMAKE_CURRENT_LIST_DIR}
-  ${CMAKE_CURRENT_LIST_DIR}/.. # for our common lwipopts or any other standard includes, if required
-)
-
-target_include_directories(${project_name_pal} PRIVATE
-  ${CMAKE_CURRENT_LIST_DIR}
-  ${CMAKE_CURRENT_LIST_DIR}/.. # for our common lwipopts or any other standard includes, if required
-)
-
-target_include_directories(${project_name_pal60} PRIVATE
-  ${CMAKE_CURRENT_LIST_DIR}
-  ${CMAKE_CURRENT_LIST_DIR}/.. # for our common lwipopts or any other standard includes, if required
-)
+foreach(_t ${project_name_ntsc} ${project_name_pal} ${project_name_pal60})
+  target_include_directories(${_t} PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}
+    ${CMAKE_CURRENT_LIST_DIR}/..
+  )
+endforeach()
 
 # Add any user requested libraries
 #target_link_libraries(${project_name_ntsc} ${COMMON_LIBRARIES} )
@@ -147,13 +144,7 @@ target_compile_definitions(${project_name_pal60} PRIVATE VIDEO_MODE_PAL60=1)
 
 
 # Stacks live in SCRATCH_X/Y (not the main-RAM heap used for TMDS malloc).
-# FB is height×width only (~150KB); room for default 3 TMDS buffers (~11.5KB heap).
 # Leave PICO_*_STACK_SIZE at SDK defaults (no custom overrides).
-#foreach(_t ${project_name_ntsc} ${project_name_pal} ${project_name_pal60})
-#  target_compile_definitions(${_t} PRIVATE
-#    DVI_N_TMDS_BUFFERS=3
-#  )
-#endforeach()
 
 #target_link_options(${project_name_ntsc} PRIVATE "-Wl,--section-start=.flashdata=0x10000000" 
 #    -ffunction-sections  
@@ -178,7 +169,25 @@ foreach(_t ${project_name_ntsc} ${project_name_pal} ${project_name_pal60})
   pico_enable_stdio_usb(${_t} 1)
   pico_enable_stdio_uart(${_t} 0)
 
-  target_compile_definitions(${_t} PRIVATE PICO_FLASH_ASSUME_CORE1_SAFE=1)
+  # Own tusb_config.h + CDC (+ Reset) descriptors; disable pico_stdio_usb defaults.
+  # Background tud_task + without-DTR: Windows serial monitors often skip DTR.
+  # Reset vendor IF + 1200-baud BOOTSEL: picotool can reboot a running app
+  # (reset_interface.c from pico_stdio_usb; descriptor ITF 2 must match).
+  target_compile_definitions(${_t} PRIVATE
+    PICO_FLASH_ASSUME_CORE1_SAFE=1
+    PICO_STDIO_USB_USE_DEFAULT_DESCRIPTORS=0
+    PICO_STDIO_USB_ENABLE_IRQ_BACKGROUND_TASK=1
+    PICO_STDIO_USB_CONNECTION_WITHOUT_DTR=1
+    PICO_STDIO_USB_ENABLE_RESET_VIA_VENDOR_INTERFACE=1
+    PICO_STDIO_USB_ENABLE_RESET_VIA_BAUD_RATE=1
+    PICO_STDIO_USB_RESET_INTERFACE_SUPPORT_RESET_TO_BOOTSEL=1
+    PICO_STDIO_USB_RESET_INTERFACE_SUPPORT_RESET_TO_FLASH_BOOT=1
+    PICO_STDIO_USB_RESET_INTERFACE_SUPPORT_MS_OS_20_DESCRIPTOR=1
+    # reset_interface.c does not include stdio_usb.h for these defaults:
+    PICO_STDIO_USB_RESET_MAGIC_BAUD_RATE=1200
+    PICO_STDIO_USB_RESET_BOOTSEL_INTERFACE_DISABLE_MASK=0u
+    PICO_STDIO_USB_RESET_RESET_TO_FLASH_DELAY_MS=100
+  )
   target_compile_options(${_t} PRIVATE -fstack-usage )
   target_link_options(${_t} PRIVATE "LINKER:--print-memory-usage")
 endforeach()

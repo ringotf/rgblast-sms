@@ -41,6 +41,9 @@
 // Legacy core1 LUT (optional; map SM now does 3→2). Kept for reference / undo.
 extern unsigned char SIX_BIT_LUT[512];
 
+// Boot splash: transparent logo plane composited in DVI (not in capture FB).
+#include "boot_logo.h"
+
 
 
 //#define sms_pixel_x_offset 370 
