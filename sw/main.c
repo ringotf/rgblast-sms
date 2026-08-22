@@ -1800,7 +1800,10 @@ int main(void)
 
 	printf("------------\n");
 	printf("RGBlast SMS\n");
-	printf("CDC FB dump: newline = one %dx%d packed RGB222 frame\n",
+	printf("CDC FB dump: newline/F = one RGB222 crop "
+		"(%u-%u)x(%u-%u) of %dx%d\n",
+		(unsigned)FB_DUMP_CROP_L, (unsigned)(sms_pixel_width - FB_DUMP_CROP_R),
+		(unsigned)FB_DUMP_CROP_T, (unsigned)(sms_pixel_height - FB_DUMP_CROP_B),
 		sms_pixel_width, sms_pixel_height);
 	printf("USB reset IF: picotool reboot -f  (close serial apps first)\n");
 	printf("Python: tools/sms_viewer.py COMx\n");
@@ -1954,7 +1957,9 @@ int main(void)
         }
         if ((int32_t)(now - usb_hb_us) >= 0) {
             usb_hb_us = now + 2000u * 1000u;
-            printf("alive mounted=%d cdc=%d\n", (int)tud_mounted(), (int)tud_cdc_connected());
+            printf("alive mounted=%d ready=%d cdc_dtr=%d\n",
+                (int)tud_mounted(), (int)tud_ready(),
+                (int)tud_cdc_connected());
         }
 
         //tight_loop_contents();

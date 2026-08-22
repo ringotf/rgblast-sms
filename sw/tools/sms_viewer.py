@@ -2,13 +2,15 @@
 # RGBlast SMS packed-FB viewer (lossless RGB222).
 # Needs Python 3.6+ (not Python 2).
 #
-# Protocol matches sw/fb_dump.c (request/response — reliable):
+# Protocol matches sw/fb_dump.c (request/response only):
 #   Host -> device:  newline (or F)
-#   Device -> host:  20-byte header + packed payload
+#   Device -> host:  20-byte RGB6 header + packed payload (border-cropped)
+# Header width/height/stride describe the dump region; DVI still uses full FB.
 #
 # pip install pyserial pygame pillow
 #
 #   py -3 sms_viewer.py COM18
+#   py -3 sms_viewer.py COM18 --scale 4
 #   py -3 sms_viewer.py COM18 --once
 
 import argparse
@@ -63,26 +65,47 @@ def port_present(port_name):
 
 
 def is_disconnect_error(exc):
+    """True only for a really dead link — NOT timeouts (those are soft).
+
+    Note: TimeoutError subclasses OSError in Python 3, so we must exclude it
+    or every 'no RGB6 header' soft miss becomes a reconnect storm.
+    """
+    if isinstance(exc, TimeoutError):
+        return False
+    # Write/read timeouts while the COM port still exists
+    try:
+        if isinstance(exc, serial.SerialTimeoutException):
+            return False
+    except AttributeError:
+        pass
     if isinstance(exc, serial.SerialException):
+        msg = str(exc).lower()
+        # Timeouts re-wrapped as SerialException
+        if "timeout" in msg:
+            return False
         return True
-    if isinstance(exc, (OSError, PermissionError, IOError)):
+    if isinstance(exc, (PermissionError,)):
         return True
-    msg = str(exc).lower()
-    needles = (
-        "permissionerror",
-        "writefile failed",
-        "clearcommerror failed",
-        "device does not recognize",
-        "the device does not recognize",
-        "the system cannot find",
-        "access is denied",
-        "file not found",
-        "handle is invalid",
-        "device attached to the system is not functioning",
-    )
-    for n in needles:
-        if n in msg:
-            return True
+    if isinstance(exc, OSError):
+        msg = str(exc).lower()
+        if "timeout" in msg:
+            return False
+        needles = (
+            "permissionerror",
+            "writefile failed",
+            "clearcommerror failed",
+            "device does not recognize",
+            "the device does not recognize",
+            "the system cannot find",
+            "access is denied",
+            "file not found",
+            "handle is invalid",
+            "device attached to the system is not functioning",
+        )
+        for n in needles:
+            if n in msg:
+                return True
+        return False
     return False
 
 
@@ -97,32 +120,92 @@ def safe_close(ser):
     return None
 
 
-def open_serial(port, baud, settle_s=0.4):
-    ser = serial.Serial(port, baud, timeout=0.2)
-    time.sleep(settle_s)
+def drain_input(ser, max_bytes=256 * 1024, max_s=0.3):
+    """Read and discard pending IN data so OUT writes are not deadlocked."""
+    if ser is None:
+        return
+    deadline = time.time() + max_s
+    got = 0
     try:
-        ser.reset_input_buffer()
-        ser.reset_output_buffer()
+        while got < max_bytes and time.time() < deadline:
+            n = ser.in_waiting
+            if n <= 0:
+                break
+            chunk = ser.read(min(n, 8192))
+            if not chunk:
+                break
+            got += len(chunk)
     except Exception:
         pass
+    try:
+        ser.reset_input_buffer()
+    except Exception:
+        pass
+
+
+def open_serial(port, baud, settle_s=1.0):
+    """Open CDC for the Pico dump path.
+
+    DTR is set high after open: TinyUSB's tud_cdc_connected() needs it, and a
+    normal Pico does not reset on DTR (only 1200-baud / vendor reset IF).
+    Firmware dump also accepts the link via tud_ready() so it works either way.
+    """
+    ser = serial.Serial()
+    ser.port = port
+    ser.baudrate = baud
+    ser.timeout = 0.25
+    # None = blocking write (control bytes are tiny).
+    ser.write_timeout = None
+    ser.dsrdtr = False
+    ser.rtscts = False
+    ser.xonxoff = False
+    ser.open()
+    try:
+        ser.dtr = True
+        ser.rts = True
+    except Exception:
+        pass
+    try:
+        ser.set_buffer_size(rx_size=1024 * 1024, tx_size=16 * 1024)
+    except Exception:
+        pass
+    time.sleep(settle_s)
+    drain_input(ser)
     return ser
 
 
 def expand2(v):
+    """Map 2-bit SMS channel 0..3 → 8-bit 0,85,170,255."""
     return v * 85
 
 
+# SMS RGB222 = 64 colours. Precompute RGB888 triples once.
+# Index = 6-bit pix (R2<<4)|(G2<<2)|B2; value = (r, g, b) bytes.
+_RGB222_LUT = tuple(
+    (expand2((pix >> 4) & 3), expand2((pix >> 2) & 3), expand2(pix & 3))
+    for pix in range(64)
+)
+
+
 def unpack_rgb6(payload, width, height, stride, pack=5):
+    """Unpack packed 6bpp dump to RGB888 using a 64-entry RGB222 LUT.
+
+    stride is pixels per payload line (pack-aligned, may be > width when the
+    last word has padding). Payload is tightly packed dump rows only.
+    """
     if pack != 5:
         raise ValueError("unsupported pack {}".format(pack))
     if stride % pack != 0:
         raise ValueError("stride {} not divisible by pack {}".format(stride, pack))
+    if width > stride:
+        raise ValueError("width {} > stride {}".format(width, stride))
 
     words_per_line = stride // pack
     need = height * words_per_line * 4
     if len(payload) < need:
         raise ValueError("payload short: got {} need {}".format(len(payload), need))
 
+    lut = _RGB222_LUT
     out = bytearray(width * height * 3)
     oi = 0
     for row in range(height):
@@ -133,10 +216,7 @@ def unpack_rgb6(payload, width, height, stride, pack=5):
             for phase in range(pack):
                 if col >= width:
                     break
-                pix = (word >> (24 - phase * 6)) & 0x3F
-                r = expand2((pix >> 4) & 3)
-                g = expand2((pix >> 2) & 3)
-                b = expand2(pix & 3)
+                r, g, b = lut[(word >> (24 - phase * 6)) & 0x3F]
                 out[oi] = r
                 out[oi + 1] = g
                 out[oi + 2] = b
@@ -162,49 +242,158 @@ def read_exact(ser, n, timeout_s=5.0):
     return bytes(buf)
 
 
-def sync_header(ser, timeout_s=5.0):
+# Bytes already pulled from CDC but not yet consumed as a frame.
+_stream_carry = bytearray()
+
+
+def clear_stream_carry():
+    global _stream_carry
+    _stream_carry = bytearray()
+
+
+def stream_available(ser):
+    try:
+        waiting = ser.in_waiting
+    except Exception:
+        waiting = 0
+    return len(_stream_carry) + int(waiting)
+
+
+def stream_read(ser, n, timeout_s=5.0):
+    """Read n bytes from carry + serial. Does not magic-scan."""
+    global _stream_carry
+    if n <= 0:
+        return b""
+    if len(_stream_carry) >= n:
+        out = bytes(_stream_carry[:n])
+        del _stream_carry[:n]
+        return out
+    need = n - len(_stream_carry)
+    out = bytearray(_stream_carry)
+    _stream_carry = bytearray()
+    out.extend(read_exact(ser, need, timeout_s=timeout_s))
+    return bytes(out)
+
+
+def stream_discard(ser, n, timeout_s=5.0):
+    """Drop n bytes from the stream (complete frames we are skipping)."""
+    global _stream_carry
+    if n <= 0:
+        return
+    if len(_stream_carry) >= n:
+        del _stream_carry[:n]
+        return
+    n -= len(_stream_carry)
+    _stream_carry = bytearray()
+    # Discard in chunks from the port.
     deadline = time.time() + timeout_s
-    window = bytearray()
+    while n > 0:
+        if time.time() > deadline:
+            raise TimeoutError("timeout discarding {} bytes".format(n))
+        chunk = ser.read(min(n, 8192))
+        if not chunk:
+            continue
+        n -= len(chunk)
+
+
+def header_plausible(w, h, stride, y_skip, bpp, pack, payload_len):
+    """Reject false RGB6 hits inside payload noise."""
+    if bpp != 6 or pack != 5:
+        return False
+    if w < 16 or h < 16 or w > 400 or h > 300:
+        return False
+    if stride < w or stride > 400 or (stride % pack) != 0:
+        return False
+    if y_skip > 512:
+        return False
+    expect = h * (stride // pack) * 4
+    if payload_len != expect:
+        return False
+    if payload_len > 200000:
+        return False
+    return True
+
+
+def parse_header(raw):
+    if len(raw) < HEADER_SIZE:
+        return None
+    magic, w, h, stride, y_skip, bpp, pack, payload_len = struct.unpack(
+        HEADER_FMT, raw[:HEADER_SIZE]
+    )
+    if magic != MAGIC:
+        return None
+    if not header_plausible(w, h, stride, y_skip, bpp, pack, payload_len):
+        return None
+    return {
+        "width": w,
+        "height": h,
+        "stride": stride,
+        "y_skip": y_skip,
+        "bpp": bpp,
+        "pack": pack,
+        "payload_len": payload_len,
+    }
+
+
+def sync_header(ser, timeout_s=5.0):
+    """Scan CDC for a valid RGB6 header (only used to lock onto the stream)."""
+    global _stream_carry
+    deadline = time.time() + timeout_s
+    window = bytearray(_stream_carry)
+    _stream_carry = bytearray()
     magic_le = struct.pack("<I", MAGIC)
 
     while time.time() < deadline:
-        try:
-            b = ser.read(1)
-        except Exception as e:
-            if is_disconnect_error(e):
-                raise serial.SerialException("disconnected during sync: {}".format(e))
-            raise
-        if not b:
+        if len(window) < HEADER_SIZE:
+            try:
+                waiting = ser.in_waiting
+            except Exception:
+                waiting = 0
+            to_read = waiting if waiting > 0 else 64
+            if to_read > 4096:
+                to_read = 4096
+            try:
+                chunk = ser.read(to_read)
+            except Exception as e:
+                if is_disconnect_error(e):
+                    raise serial.SerialException("disconnected during sync: {}".format(e))
+                raise
+            if chunk:
+                window += chunk
+            elif not window:
+                continue
+
+        start = 0
+        wait_more = False
+        while True:
+            idx = window.find(magic_le, start)
+            if idx < 0:
+                if len(window) > 3:
+                    window = window[-3:]
+                break
+            if len(window) < idx + HEADER_SIZE:
+                window = window[idx:]
+                wait_more = True
+                break
+            raw = bytes(window[idx : idx + HEADER_SIZE])
+            hdr = parse_header(raw)
+            if hdr is None:
+                start = idx + 1
+                continue
+            # Keep everything after the header as stream carry (start of payload).
+            _stream_carry = bytearray(window[idx + HEADER_SIZE :])
+            return hdr
+        if wait_more:
             continue
-        window += b
-        if len(window) > 256:
-            window = window[-256:]
-        idx = window.find(magic_le)
-        if idx < 0:
-            continue
-        after = window[idx + 4 :]
-        rest_need = HEADER_SIZE - 4
-        rest = after + read_exact(ser, rest_need - len(after), timeout_s=timeout_s)
-        raw = magic_le + rest[:rest_need]
-        magic, w, h, stride, y_skip, bpp, pack, payload_len = struct.unpack(HEADER_FMT, raw)
-        if magic != MAGIC:
-            continue
-        return {
-            "width": w,
-            "height": h,
-            "stride": stride,
-            "y_skip": y_skip,
-            "bpp": bpp,
-            "pack": pack,
-            "payload_len": payload_len,
-        }
+    _stream_carry = window
     raise TimeoutError("no RGB6 header found (is firmware dumping? wrong COM port?)")
 
 
 def grab_frame(ser):
-    """Request one full frame (reliable path)."""
+    """Request one full frame (newline → RGB6 header + payload)."""
+    clear_stream_carry()
     try:
-        ser.reset_input_buffer()
+        drain_input(ser, max_s=0.15)
         ser.write(b"\n")
         ser.flush()
     except Exception as e:
@@ -212,30 +401,43 @@ def grab_frame(ser):
             raise serial.SerialException("disconnected during write: {}".format(e))
         raise
     hdr = sync_header(ser, timeout_s=5.0)
-    payload = read_exact(ser, hdr["payload_len"], timeout_s=8.0)
+    need = hdr["payload_len"]
+    payload = stream_read(ser, need, timeout_s=8.0)
+    clear_stream_carry()
     return hdr, payload
 
 
 def pump_pygame_events():
+    """Returns (running, save_requested, scale_set_or_None)."""
     if pygame is None:
-        return True, False
+        return True, False, None
     save = False
+    scale_set = None
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
-            return False, False
+            return False, False, None
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
-                return False, False
+                return False, False, None
             if event.key == pygame.K_s:
                 save = True
-    return True, save
+            # Integer zoom: 1–4 keys (nearest-neighbor stretch; host-only).
+            if event.key == pygame.K_1:
+                scale_set = 1
+            elif event.key == pygame.K_2:
+                scale_set = 2
+            elif event.key == pygame.K_3:
+                scale_set = 3
+            elif event.key == pygame.K_4:
+                scale_set = 4
+    return True, save, scale_set
 
 
 def reconnect_loop(port, baud, screen, font):
     print("Disconnected. Waiting for {} to return...".format(port))
     next_try = 0.0
     while True:
-        running, _save = pump_pygame_events()
+        running, _save, _scale = pump_pygame_events()
         if not running:
             return None, False
         if screen is not None and font is not None:
@@ -283,8 +485,16 @@ def main():
         action="store_true",
         help="Save every frame to --save (default: only save on S key)",
     )
+    ap.add_argument(
+        "--scale",
+        type=int,
+        default=2,
+        choices=(1, 2, 3, 4),
+        help="Window integer scale (nearest-neighbor). Default 2. Keys 1-4 live.",
+    )
     ap.add_argument("--no-display", action="store_true", help="Do not open pygame window")
     args = ap.parse_args()
+    scale = int(args.scale)
 
     print("(Python {} from {})".format(sys.version.split()[0], sys.executable))
 
@@ -309,8 +519,9 @@ def main():
         )
         return 1
 
-    print("Opened {}. Request/response mode (newline per frame).".format(args.port))
+    print("Opened {}. Request mode (newline per frame).".format(args.port))
     print("Unplug/replug is OK — viewer will reconnect automatically.")
+    print("Waiting for first frame...")
 
     if args.once or args.no_display or pygame is None:
         if pygame is None and not args.once and not args.no_display:
@@ -334,11 +545,24 @@ def main():
             safe_close(ser)
         return 0
 
-    print("Keys: S = save PNG  |  Esc = quit" + ("  |  --record on" if args.record else ""))
+    print(
+        "Keys: S = save  |  1-4 = scale  |  Esc = quit"
+        + ("  |  --record on" if args.record else "")
+        + "  |  scale={}x".format(scale)
+    )
 
     pygame.init()
-    screen = None
+    # Placeholder window so it is obvious the app is running while syncing.
+    screen = pygame.display.set_mode((320 * scale, 120 * scale), pygame.RESIZABLE)
+    pygame.display.set_caption("RGBlast SMS Viewer — waiting for frame...")
     font = pygame.font.SysFont("Consolas", 18, True)
+    screen.fill((20, 20, 24))
+    screen.blit(font.render("Waiting for RGB6 frame from device...", True, (255, 200, 80)), (8, 8))
+    screen.blit(
+        font.render("{}  [request]  scale {}x".format(args.port, scale), True, (180, 180, 180)),
+        (8, 32),
+    )
+    pygame.display.flip()
     frame_count = 0
     running = True
     w = h = 320
@@ -351,86 +575,122 @@ def main():
     status_msg = ""
     status_until = 0.0
 
-    while running:
-        running, save_key = pump_pygame_events()
-        if not running:
-            break
-
-        if save_key and last_rgb is not None and last_size is not None:
-            try:
-                Image.frombytes("RGB", last_size, last_rgb).save(args.save)
-                status_msg = "Saved {}".format(args.save)
-                status_until = time.time() + 1.5
+    try:
+        while running:
+            running, save_key, scale_set = pump_pygame_events()
+            if not running:
+                break
+            if scale_set is not None and scale_set != scale:
+                scale = scale_set
+                status_msg = "Scale {}x".format(scale)
+                status_until = time.time() + 1.2
                 print(status_msg)
+                # Resize immediately if we already have a frame size.
+                if last_size is not None:
+                    dw, dh = last_size[0] * scale, last_size[1] * scale
+                    screen = pygame.display.set_mode((dw, dh), pygame.RESIZABLE)
+
+            if save_key and last_rgb is not None and last_size is not None:
+                try:
+                    # Always save native (unscaled) pixels.
+                    Image.frombytes("RGB", last_size, last_rgb).save(args.save)
+                    status_msg = "Saved {} (native {}x{})".format(
+                        args.save, last_size[0], last_size[1]
+                    )
+                    status_until = time.time() + 1.5
+                    print(status_msg)
+                except Exception as e:
+                    sys.stderr.write("save failed: {}\n".format(e))
+
+            try:
+                hdr, payload = grab_frame(ser)
+                rgb = unpack_rgb6(payload, hdr["width"], hdr["height"], hdr["stride"], hdr["pack"])
+                w, h = hdr["width"], hdr["height"]
+                last_rgb = rgb
+                last_size = (w, h)
+
+                if args.record:
+                    Image.frombytes("RGB", (w, h), rgb).save(args.save)
+
+                frame_count += 1
+
+                now = time.time()
+                fps_times.append(now)
+                cutoff = now - 1.0
+                while fps_times and fps_times[0] < cutoff:
+                    fps_times.pop(0)
+                if len(fps_times) >= 2:
+                    span = fps_times[-1] - fps_times[0]
+                    if span > 0:
+                        fps_display = (len(fps_times) - 1) / span
+                elif last_frame_t is not None and now > last_frame_t:
+                    fps_display = 1.0 / (now - last_frame_t)
+                last_frame_t = now
+
+                # Display size only — unpack stays native (no USB/CPU impact).
+                dw, dh = w * scale, h * scale
+                if screen is None or screen.get_size() != (dw, dh):
+                    screen = pygame.display.set_mode((dw, dh), pygame.RESIZABLE)
+
+                # frombuffer is zero-copy; scale is nearest-neighbor (crisp pixels).
+                surf = pygame.image.frombuffer(rgb, (w, h), "RGB")
+                if scale == 1:
+                    screen.blit(surf, (0, 0))
+                else:
+                    screen.blit(pygame.transform.scale(surf, (dw, dh)), (0, 0))
+
+                label = font.render(
+                    "{}  {}x{}  {:.1f} fps  {}x".format(
+                        frame_count, w, h, fps_display, scale
+                    ),
+                    True,
+                    (255, 40, 40),
+                )
+                screen.blit(label, (4, 4))
+                if now < status_until and status_msg:
+                    screen.blit(font.render(status_msg, True, (80, 255, 120)), (4, 24))
+                pygame.display.set_caption(
+                    "RGBlast SMS Viewer — {:.1f} fps — {}x".format(fps_display, scale)
+                )
+                pygame.display.flip()
+
             except Exception as e:
-                sys.stderr.write("save failed: {}\n".format(e))
+                # Timeouts / sync misses are NOT disconnects — do not close the port
+                # (re-open can DTR-reset the Pico and cause a reconnect storm).
+                hard = is_disconnect_error(e)
+                gone = not port_present(args.port)
+                if hard or gone:
+                    sys.stderr.write(
+                        "link lost ({}): {}\n".format(
+                            "port gone" if gone else "serial error", e
+                        )
+                    )
+                    ser = safe_close(ser)
+                    fps_times = []
+                    last_frame_t = None
+                    fps_display = 0.0
+                    clear_stream_carry()
+                    if screen is None:
+                        screen = pygame.display.set_mode(
+                            (max(w, 320), max(h, 120)), pygame.RESIZABLE
+                        )
+                        pygame.display.set_caption("RGBlast SMS Viewer")
+                    ser, ok = reconnect_loop(args.port, args.baud, screen, font)
+                    if not ok:
+                        running = False
+                    elif ser is not None:
+                        time.sleep(0.8)  # let USB re-enum finish
+                    continue
 
-        try:
-            hdr, payload = grab_frame(ser)
-            rgb = unpack_rgb6(payload, hdr["width"], hdr["height"], hdr["stride"], hdr["pack"])
-            w, h = hdr["width"], hdr["height"]
-            last_rgb = rgb
-            last_size = (w, h)
-
-            if args.record:
-                Image.frombytes("RGB", (w, h), rgb).save(args.save)
-
-            frame_count += 1
-
-            now = time.time()
-            fps_times.append(now)
-            cutoff = now - 1.0
-            while fps_times and fps_times[0] < cutoff:
-                fps_times.pop(0)
-            if len(fps_times) >= 2:
-                span = fps_times[-1] - fps_times[0]
-                if span > 0:
-                    fps_display = (len(fps_times) - 1) / span
-            elif last_frame_t is not None and now > last_frame_t:
-                fps_display = 1.0 / (now - last_frame_t)
-            last_frame_t = now
-
-            if screen is None or screen.get_size() != (w, h):
-                screen = pygame.display.set_mode((w, h), pygame.RESIZABLE)
-                pygame.display.set_caption("RGBlast SMS Viewer")
-
-            surf = pygame.image.frombuffer(rgb, (w, h), "RGB")
-            screen.blit(surf, (0, 0))
-            label = font.render(
-                "{}  {}x{}  {:.1f} fps".format(frame_count, w, h, fps_display),
-                True,
-                (255, 40, 40),
-            )
-            screen.blit(label, (4, 4))
-            if now < status_until and status_msg:
-                screen.blit(font.render(status_msg, True, (80, 255, 120)), (4, 24))
-            pygame.display.set_caption(
-                "RGBlast SMS Viewer — {:.1f} fps".format(fps_display)
-            )
-            pygame.display.flip()
-
-        except Exception as e:
-            if is_disconnect_error(e) or not port_present(args.port):
-                ser = safe_close(ser)
-                fps_times = []
-                last_frame_t = None
-                fps_display = 0.0
-                if screen is None:
-                    screen = pygame.display.set_mode((max(w, 320), max(h, 120)), pygame.RESIZABLE)
-                    pygame.display.set_caption("RGBlast SMS Viewer")
-                ser, ok = reconnect_loop(args.port, args.baud, screen, font)
-                if not ok:
-                    running = False
-                continue
-
-            now = time.time()
-            if now - last_err_print > 1.0:
-                sys.stderr.write("frame error: {}\n".format(e))
-                last_err_print = now
-            time.sleep(0.15)
-
-    safe_close(ser)
-    pygame.quit()
+                now = time.time()
+                if now - last_err_print > 1.0:
+                    sys.stderr.write("frame error: {} ({})\n".format(e, type(e).__name__))
+                    last_err_print = now
+                clear_stream_carry()
+                time.sleep(0.05)
+    finally:
+        safe_close(ser)
+        pygame.quit()
     return 0
 
 

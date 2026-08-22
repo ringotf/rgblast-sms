@@ -1,41 +1,44 @@
 /*
  * CDC packed-FB dump for host Python client (see tools/sms_viewer.py).
  *
- * Host sends a single request byte: '\\n', '\\r', or 'F'.
- * Device replies with a fixed header + packed 6bpp active-area payload.
+ * Request/response only (push stream retired — tear-prone under continuous TX):
+ *   host sends '\\n' / '\\r' / 'F' → one RGB6 frame
  *
- * Wire format (little-endian):
- *   magic        u32  'RGB6' (0x36424752)
- *   width        u16  pixels (320)
- *   height       u16  lines  (240)
- *   stride       u16  pixels per FB line (pixels_in_scanline)
- *   y_skip       u16  lines skipped in FB before active area
- *   bpp          u16  6
- *   pack         u16  5  (pixels per uint32 word)
- *   payload_len  u32  height * (stride/5) * 4
- *   payload      u8[] little-endian uint32 words, row-major active lines only
- *
- * Packing (matches capture map SM / DVI):
- *   word bits [29:24]=pix0 … [5:0]=pix4; each pix = (R2<<4)|(G2<<2)|B2
- *
- * Continuous "push" mode was tried and rolled back — host desync / broken image
- * when binary frames mixed with other CDC traffic. Request/response is reliable.
+ * Snapshot under fb_hold → snap[] → release hold → USB TX from snap.
+ * Uses tud_ready() (not DTR) so link works with typical serial hosts.
  */
 #include <stdio.h>
 #include <string.h>
 
 #include "pico/time.h"
 #include "hardware/dma.h"
+#include "hardware/sync.h"
 #include "tusb.h"
 #include "main.h"
 #include "fb_dump.h"
 
 extern uint32_t IMAGE_DATA[];
 extern int dma_chan_capture;
+extern int dma_chan_map_in;
 
 volatile bool fb_hold;
 
 #define FB_DUMP_MAGIC  0x36424752u /* 'RGB6' LE */
+
+#ifndef FB_DUMP_CROP_L
+#define FB_DUMP_CROP_L  35u
+#endif
+#ifndef FB_DUMP_CROP_R
+#define FB_DUMP_CROP_R  27u
+#endif
+#ifndef FB_DUMP_CROP_T
+#define FB_DUMP_CROP_T  25u
+#endif
+#ifndef FB_DUMP_CROP_B
+#define FB_DUMP_CROP_B  23u
+#endif
+
+#define FB_DUMP_SNAP_MAX  61440u
 
 typedef struct __attribute__((packed)) {
 	uint32_t magic;
@@ -53,56 +56,138 @@ _Static_assert(sizeof(fb_dump_hdr_t) == 20, "fb_dump header size");
 static uint32_t fb_dumps_ok;
 static uint32_t fb_dumps_fail;
 
-static void cdc_write_all(const void *data, size_t len)
+static uint8_t fb_dump_snap[FB_DUMP_SNAP_MAX] __attribute__((aligned(4)));
+
+static bool cdc_link_ok(void)
+{
+	/* Match stdio WITHOUT_DTR: do not require host DTR. */
+	return tud_ready();
+}
+
+static bool cdc_write_all(const void *data, size_t len)
 {
 	const uint8_t *p = (const uint8_t *)data;
 	size_t off = 0;
+	uint32_t idle_spins = 0;
+
 	while (off < len) {
-		if (!tud_cdc_connected()) {
-			return;
+		tud_task();
+		if (!cdc_link_ok()) {
+			return false;
 		}
 		uint32_t avail = tud_cdc_write_available();
 		if (avail == 0) {
-			tud_task();
 			tud_cdc_write_flush();
+			tud_task();
+			if (++idle_spins > 50000u) {
+				return false;
+			}
 			continue;
 		}
+		idle_spins = 0;
 		size_t n = len - off;
 		if (n > avail) {
 			n = avail;
 		}
 		uint32_t wrote = tud_cdc_write(p + off, (uint32_t)n);
 		off += wrote;
-		if (wrote == 0) {
-			tud_task();
-		}
 	}
 	tud_cdc_write_flush();
 	tud_task();
+	return true;
+}
+
+static bool dma_capture_busy(void)
+{
+	return dma_channel_is_busy(dma_chan_capture) ||
+	       dma_channel_is_busy(dma_chan_map_in);
+}
+
+static bool wait_capture_idle(uint32_t timeout_ms)
+{
+	uint32_t t0 = (uint32_t)to_ms_since_boot(get_absolute_time());
+	while (dma_capture_busy()) {
+		tud_task();
+		if ((uint32_t)to_ms_since_boot(get_absolute_time()) - t0 > timeout_ms) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/*
+ * Tear-free crop for request/response (~10 fps class).
+ * Wait idle → hold → wait race → memcpy → release. Never abort mid-field.
+ */
+static bool fb_dump_snapshot_crop(uint16_t height, uint16_t y_skip, uint32_t x_word0,
+				  uint32_t dump_words_per_line,
+				  uint32_t fb_words_per_line)
+{
+	if (!wait_capture_idle(50u)) {
+		return false;
+	}
+
+	fb_hold = true;
+	__dmb();
+
+	if (!wait_capture_idle(50u)) {
+		fb_hold = false;
+		__dmb();
+		return false;
+	}
+
+	const uint32_t base_word =
+		((uint32_t)y_skip * (uint32_t)pixels_in_scanline) / 5u + x_word0;
+	uint8_t *dst = fb_dump_snap;
+	for (uint16_t row = 0; row < height; row++) {
+		const uint32_t *row_words =
+			&IMAGE_DATA[base_word + (uint32_t)row * fb_words_per_line];
+		memcpy(dst, row_words, dump_words_per_line * 4u);
+		dst += dump_words_per_line * 4u;
+	}
+
+	__dmb();
+	fb_hold = false;
+	return true;
 }
 
 static void fb_dump_send_frame(void)
 {
-	const uint16_t width = (uint16_t)sms_pixel_width;
-	const uint16_t height = (uint16_t)sms_pixel_height;
-	const uint16_t stride = (uint16_t)pixels_in_scanline;
-	const uint16_t y_skip = (uint16_t)sms_v_lines_to_skip;
-	const uint32_t words_per_line = (uint32_t)stride / 5u;
-	const uint32_t payload_len = (uint32_t)height * words_per_line * 4u;
+	const uint32_t fb_stride_px = (uint32_t)pixels_in_scanline;
+	const uint32_t fb_words_per_line = fb_stride_px / 5u;
 
-	if ((stride % 5u) != 0) {
+	const uint32_t active_w = (uint32_t)sms_pixel_width;
+	const uint32_t active_h = (uint32_t)sms_pixel_height;
+
+	if (FB_DUMP_CROP_L + FB_DUMP_CROP_R >= active_w ||
+	    FB_DUMP_CROP_T + FB_DUMP_CROP_B >= active_h) {
+		fb_dumps_fail++;
+		return;
+	}
+	if ((FB_DUMP_CROP_L % 5u) != 0u || (fb_stride_px % 5u) != 0u) {
 		fb_dumps_fail++;
 		return;
 	}
 
-	fb_hold = true;
+	const uint16_t width = (uint16_t)(active_w - FB_DUMP_CROP_L - FB_DUMP_CROP_R);
+	const uint16_t height = (uint16_t)(active_h - FB_DUMP_CROP_T - FB_DUMP_CROP_B);
+	const uint16_t stride = (uint16_t)(((uint32_t)width + 4u) / 5u * 5u);
+	const uint32_t dump_words_per_line = (uint32_t)stride / 5u;
+	const uint32_t payload_len = (uint32_t)height * dump_words_per_line * 4u;
 
-	uint32_t wait_start = (uint32_t)to_ms_since_boot(get_absolute_time());
-	while (dma_channel_is_busy(dma_chan_capture)) {
-		tud_task();
-		if ((uint32_t)to_ms_since_boot(get_absolute_time()) - wait_start > 50u) {
-			break;
-		}
+	const uint16_t y_skip = (uint16_t)((uint32_t)sms_v_lines_to_skip + FB_DUMP_CROP_T);
+	const uint32_t x_word0 = FB_DUMP_CROP_L / 5u;
+
+	if (x_word0 + dump_words_per_line > fb_words_per_line ||
+	    payload_len > FB_DUMP_SNAP_MAX) {
+		fb_dumps_fail++;
+		return;
+	}
+
+	if (!fb_dump_snapshot_crop(height, y_skip, x_word0,
+				   dump_words_per_line, fb_words_per_line)) {
+		fb_dumps_fail++;
+		return;
 	}
 
 	fb_dump_hdr_t hdr = {
@@ -116,22 +201,13 @@ static void fb_dump_send_frame(void)
 		.payload_len = payload_len,
 	};
 
-	cdc_write_all(&hdr, sizeof(hdr));
-
-	const uint32_t base_word = ((uint32_t)y_skip * (uint32_t)stride) / 5u;
-	for (uint16_t row = 0; row < height; row++) {
-		const uint32_t *row_words = &IMAGE_DATA[base_word + (uint32_t)row * words_per_line];
-		cdc_write_all(row_words, words_per_line * 4u);
-		if ((row & 7u) == 0u) {
-			tud_task();
-		}
+	if (!cdc_write_all(&hdr, sizeof(hdr)) ||
+	    !cdc_write_all(fb_dump_snap, payload_len)) {
+		fb_dumps_fail++;
+		return;
 	}
 
-	fb_hold = false;
 	fb_dumps_ok++;
-	// Quiet by default — printf mid-CDC can confuse binary clients if they
-	// still have data pending. Uncomment for debug:
-	// printf("FB dump ok=%lu fail=%lu\n", (unsigned long)fb_dumps_ok, (unsigned long)fb_dumps_fail);
 }
 
 void fb_dump_init(void)
@@ -145,7 +221,8 @@ void fb_dump_task(void)
 {
 	tud_task();
 
-	if (!tud_cdc_connected()) {
+	if (!cdc_link_ok()) {
+		fb_hold = false;
 		return;
 	}
 
