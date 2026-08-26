@@ -19,7 +19,7 @@
 ; Top overscan is captured into the FB (DVI skips those lines). Saves the
 ; skiplines block (~4 instr) vs skip-without-capture.
 ;
-.define csync_gpio 3
+.define csync_gpio 25
 
 .program vsync_detector
 .wrap_target

@@ -62,13 +62,13 @@ extern unsigned char SIX_BIT_LUT[512];
 
 // ADC stereo audio capture (video refs no longer use ADC).
 // Left is wired. Right pin assignment TBD — leave AUDIO_RIGHT_PIN_VALID 0 until confirmed.
-#define sms_audio_pin 26
-#define AUDIO_ADC_LEFT_INPUT 0
+#define sms_audio_pin 29 //28 //SWAPPED TO TEST NOISE
+#define AUDIO_ADC_LEFT_INPUT 3 //2 //SWAPPED TO TEST NOISE
 
 // TODO: confirm right audio pin (GPIO + ADC input). Former black-ref GPIO29/ADC3 is a candidate only.
-#define sms_audio_right_pin 29
-#define AUDIO_ADC_RIGHT_INPUT 3
-#define AUDIO_RIGHT_PIN_VALID 0
+#define sms_audio_right_pin 28 //29 //SWAPPED TO TEST NOISE
+#define AUDIO_ADC_RIGHT_INPUT 2 //3 //SWAPPED TO TEST NOISE
+#define AUDIO_RIGHT_PIN_VALID 0 
 
 
 

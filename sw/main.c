@@ -175,14 +175,14 @@ bool frameReady;
 // sync reading
 // const uint SYNC_OUT_PIN = 22; // this will have to be disabled with FTDI, not enough pins
 // Digital CSYNC: comparator output (threshold from CSYNC_THRESH_PWM_PIN R/C).
-const uint SYNC_IN_PIN = 3;
+const uint SYNC_IN_PIN = 25;
 // Analog CSYNC into the comparator (no longer ADC-sampled for calib).
-const uint CSYNC_ANALOG_PIN = 27; // was ADC1; free for other use once unrouted
+//const uint CSYNC_ANALOG_PIN = 27; // was ADC1; free for other use once unrouted
 // R/C-filtered PWM → comparator threshold for CSYNC slicing.
 // GPIO7 = PWM slice 3B (shares slice with FLASH_THRESH_PWM_PIN_3 / GPIO6 = 3A).
 const uint CSYNC_THRESH_PWM_PIN = 7;
 // Spare GPIO: PIO SET-pin pulse on each accepted V (scope for ~50 Hz PAL / ~60 Hz NTSC).
-const uint VSYNC_DEBUG_PIN = 8;
+const uint VSYNC_DEBUG_PIN = 18;
 
 // pixel reading
 // const uint RGB_IN_STATUS_OUT_PIN = 28;  // this will have to be disabled with FTDI, not enough pins
@@ -194,7 +194,7 @@ const uint VSYNC_DEBUG_PIN = 8;
 //const uint GREEN_ADC_IN_PIN = 20; //19; // 19, 20, 21
 //const uint GREEN_ADC_OUT_PIN = 8; //11;
 
-const uint RED_ADC_IN_PIN = 0; //26; // 26, 27, 28
+const uint RED_ADC_IN_PIN = 12; //0; //26; // 26, 27, 28
 //const uint RED_ADC_OUT_PIN = 10; //13;
 
 /*
@@ -204,8 +204,8 @@ const uint BLUE_NOT_ENABLE_PIN = 22;
 */
 const uint ADC_PIN_COUNT = 3;
 
-const uint NTSC_PAL_PIN = 28;
-//const uint PAUSE_PIN = 29;
+const uint NTSC_PAL_PIN = 5; //28;
+const uint PAUSE_PIN = 6;
 
 
 //const uint SWITCH_DRAIN_PIN = 4;
@@ -215,20 +215,20 @@ const uint NTSC_PAL_PIN = 28;
 // V[i] = Vblack + (i+1)*FLASH_ADC_STEP_MV  for i = 0..2  (~200 mV steps in ~700 mV white).
 // Black pedestal is found digitally via GPIO0 on CSYNC-low porch (no ADC).
 // GPIO4/5 share PWM slice 2 (A/B); GPIO6 is slice 3A.
-const uint FLASH_THRESH_PWM_PIN_1 = 4; // black + 1*step
-const uint FLASH_THRESH_PWM_PIN_2 = 5; // black + 2*step
-const uint FLASH_THRESH_PWM_PIN_3 = 6; // black + 3*step
+const uint FLASH_THRESH_PWM_PIN_1 = 9; //4; // black + 1*step
+const uint FLASH_THRESH_PWM_PIN_2 = 8; //5; // black + 2*step
+const uint FLASH_THRESH_PWM_PIN_3 = 10; //6; // black + 3*step
 // Lowest flash-ADC comparator output (thermometer bit 0) — used for black calib.
-const uint FLASH_ADC_BIT0_PIN = 0; // same as RED_ADC_IN_PIN base
+const uint FLASH_ADC_BIT0_PIN = 12; //0; // same as RED_ADC_IN_PIN base
 
 #define FLASH_ADC_NUM_THRESH 3
 #define FLASH_ADC_STEP_MV 200
 #define FLASH_ADC_WHITE_PP_MV 700
 
-const uint SWITCH_R_PIN = 9;
-const uint SWITCH_GB_PIN = 10;
-const uint SWITCH_G_PIN = 10;
-const uint SWITCH_B_PIN = 11;
+const uint SWITCH_R_PIN = 2; //9;
+//const uint SWITCH_GB_PIN = 3; //10;
+const uint SWITCH_G_PIN = 3; //10;
+const uint SWITCH_B_PIN = 4; //11;
 
 
 
@@ -240,10 +240,10 @@ const uint USER_BTN_PIN = 24;
 
 
 //libdvi output
-#define dvi_d2_pins_base 22
-#define dvi_d1_pins_base 20
-#define dvi_d0_pins_base 13
-#define dvi_clk_pins_base 15
+#define dvi_d2_pins_base 26 //22
+#define dvi_d1_pins_base 22 //20
+#define dvi_d0_pins_base 15 //13
+#define dvi_clk_pins_base 20 //15
 
 //
 //libdvi config
@@ -1377,7 +1377,7 @@ static pwm_ref_t csync_thresh_pwm;
 // Fallback CSYNC comparator mid (~1.65 V) if digital activity search fails.
 #define CSYNC_CALIB_DEFAULT_MV 1650
 // Per-step R/C settle before scoring digital feedback.
-#define PWM_REF_SETTLE_US 400
+#define PWM_REF_SETTLE_US 400 //20000 //400
 // CSYNC activity: count edges over this window after settle.
 #define CSYNC_ACTIVITY_WINDOW_US 3000
 // Minimum falling edges in window to count as "active" (~15 kHz H → ~45 edges/3 ms).
@@ -1856,8 +1856,8 @@ int main(void)
     // 2) Bring up ref PWMs with provisional defaults
     // 3) Digital CSYNC threshold search (PWM7 via SYNC_IN activity)
     // 4) Digital black / flash search (PWM4/5/6 via GPIO0 always-0 on CSYNC-low porch)
-    gpio_init(CSYNC_ANALOG_PIN);
-    gpio_set_pulls(CSYNC_ANALOG_PIN, false, true);
+    //gpio_init(CSYNC_ANALOG_PIN);
+    //gpio_set_pulls(CSYNC_ANALOG_PIN, false, true);
 
     printf("%s: Configuring Digital CSYNC input...\n", __func__);
     gpio_init(SYNC_IN_PIN);

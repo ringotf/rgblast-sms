@@ -14,17 +14,20 @@
 .wrap_target
 
     wait 1 irq 0            ; line start from vsync
-    mov x, y                 ; pixel count (Y = width - 1)
+    mov x, y                ; pixel count (Y = width - 1)
 
 pixloop:
     ; Red
     in pins, 3
+
     ; Green
     set pins, 0b010 [4]
     in pins, 3
+
     ; Blue
     set pins, 0b100 [4]
     in pins, 3 
+
     ; Red
     set pins, 0b001 [5]
 
