@@ -2086,6 +2086,129 @@
 			)
 			(embedded_fonts no)
 		)
+		(symbol "Mechanical:MountingHole_Pad"
+			(pin_numbers
+				(hide yes)
+			)
+			(pin_names
+				(offset 1.016)
+				(hide yes)
+			)
+			(exclude_from_sim no)
+			(in_bom no)
+			(on_board yes)
+			(in_pos_files yes)
+			(duplicate_pin_numbers_are_jumpers no)
+			(property "Reference" "H"
+				(at 0 6.35 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Value" "MountingHole_Pad"
+				(at 0 4.445 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Footprint" ""
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Datasheet" ""
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Description" "Mounting Hole with connection"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_keywords" "mounting hole"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_fp_filters" "MountingHole*Pad*"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(symbol "MountingHole_Pad_0_1"
+				(circle
+					(center 0 1.27)
+					(radius 1.27)
+					(stroke
+						(width 1.27)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+			)
+			(symbol "MountingHole_Pad_1_1"
+				(pin input line
+					(at 0 -2.54 90)
+					(length 2.54)
+					(name "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
 		(symbol "Transistor_FET:2N7002"
 			(pin_names
 				(offset 0)
@@ -5324,6 +5447,12 @@
 		(uuid "5eb4f833-864b-448a-bd9e-750938a52f66")
 	)
 	(junction
+		(at 259.08 173.99)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "5fa6b226-4cc6-40ca-ac1f-03e8ce19e114")
+	)
+	(junction
 		(at 81.28 49.53)
 		(diameter 0)
 		(color 0 0 0 0)
@@ -6827,6 +6956,16 @@
 	)
 	(wire
 		(pts
+			(xy 256.54 173.99) (xy 259.08 173.99)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "72eba19c-1208-43b0-b559-464b645b5fa5")
+	)
+	(wire
+		(pts
 			(xy 81.28 151.13) (xy 82.55 151.13)
 		)
 		(stroke
@@ -7797,6 +7936,16 @@
 	)
 	(wire
 		(pts
+			(xy 259.08 173.99) (xy 261.62 173.99)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "ce88db42-7f8d-4603-aeee-a8c6cca440b1")
+	)
+	(wire
+		(pts
 			(xy 203.2 160.02) (xy 203.2 158.75)
 		)
 		(stroke
@@ -8034,6 +8183,16 @@
 			(type default)
 		)
 		(uuid "e71ca5bd-563b-4d1a-ac3c-d0ebf10d36d4")
+	)
+	(wire
+		(pts
+			(xy 259.08 175.26) (xy 259.08 173.99)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "e79ef8f1-7391-4bc3-994e-78115af18ea3")
 	)
 	(wire
 		(pts
@@ -8405,6 +8564,16 @@
 		)
 		(uuid "04916f98-2e6c-4a45-8c56-d9a344be7833")
 	)
+	(label "SMS_+5v"
+		(at 105.41 184.15 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "04d19f96-f121-4cee-9bab-1a5ce07b0266")
+	)
 	(label "PICO_HDMI_CLK-"
 		(at 161.29 138.43 0)
 		(effects
@@ -8446,12 +8615,12 @@
 		(uuid "0e82e89c-2142-4e43-b3cc-2fb0e8074219")
 	)
 	(label "HDMI_D1-"
-		(at 229.87 69.85 90)
+		(at 213.36 83.82 270)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify left bottom)
+			(justify right bottom)
 		)
 		(uuid "0f725474-57df-4cb3-8405-b601c61142c7")
 	)
@@ -8474,6 +8643,16 @@
 			(justify left bottom)
 		)
 		(uuid "125013ff-da80-469b-b69c-31d813f4b61d")
+	)
+	(label "SMS_AUDIO_LEFT"
+		(at 105.41 189.23 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "15a62e35-0119-4658-a7b5-ec5b4038066e")
 	)
 	(label "PICO_Pause"
 		(at 36.83 60.96 0)
@@ -8606,7 +8785,7 @@
 		(uuid "420eefeb-5a1b-4b69-88f3-1a1032ef68c9")
 	)
 	(label "HDMI_CLK-"
-		(at 229.87 83.82 270)
+		(at 237.49 83.82 270)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -8695,6 +8874,16 @@
 		)
 		(uuid "50e38e26-2384-4063-b7e1-4505ca36865e")
 	)
+	(label "SMS_CVideo"
+		(at 105.41 186.69 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "52f91c3b-566e-4fe8-ad1d-6241d4958039")
+	)
 	(label "PICO_HDMI_D1+"
 		(at 146.05 144.78 270)
 		(effects
@@ -8706,17 +8895,17 @@
 		(uuid "566ce2a3-273d-4a3b-9120-c247ca4920a0")
 	)
 	(label "HDMI_D0-"
-		(at 237.49 83.82 270)
+		(at 229.87 69.85 90)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify right bottom)
+			(justify left bottom)
 		)
 		(uuid "5999b3eb-ef0c-46fa-8450-f9b16146b21d")
 	)
 	(label "ADC_0"
-		(at 129.54 133.35 180)
+		(at 129.54 120.65 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -8856,7 +9045,7 @@
 		(uuid "72099853-ed6b-4ed9-a7bb-dc377d8dc9f3")
 	)
 	(label "SWITCH_G"
-		(at 129.54 123.19 180)
+		(at 129.54 135.89 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -8886,12 +9075,12 @@
 		(uuid "7f0824bc-1d3f-4a04-9e10-d9d031785f2f")
 	)
 	(label "HDMI_CLK+"
-		(at 205.74 83.82 270)
+		(at 237.49 69.85 90)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify right bottom)
+			(justify left bottom)
 		)
 		(uuid "86bb6965-90e6-4fda-8a25-357ce9f45b8e")
 	)
@@ -8966,7 +9155,7 @@
 		(uuid "a5d64e7f-cef1-46e6-940e-a7fd42d772b5")
 	)
 	(label "ADC_1"
-		(at 129.54 135.89 180)
+		(at 129.54 123.19 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -8996,12 +9185,12 @@
 		(uuid "a895fb62-ad18-45fd-9daa-5b8a8c462f77")
 	)
 	(label "HDMI_D0+"
-		(at 237.49 69.85 90)
+		(at 229.87 83.82 270)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify left bottom)
+			(justify right bottom)
 		)
 		(uuid "aa27aeac-c946-4724-9140-f2be5c8add3f")
 	)
@@ -9026,7 +9215,7 @@
 		(uuid "b1071e1b-778d-4ef2-9ac3-171e4a481d13")
 	)
 	(label "ADC_2"
-		(at 129.54 138.43 180)
+		(at 129.54 125.73 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -9106,7 +9295,7 @@
 		(uuid "c21cfc00-6ec7-424b-bd1c-1d1061104209")
 	)
 	(label "HDMI_D2-"
-		(at 213.36 69.85 90)
+		(at 205.74 69.85 90)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -9196,12 +9385,12 @@
 		(uuid "cf739c2a-cd20-4d8c-99e1-245487fc7611")
 	)
 	(label "HDMI_D1+"
-		(at 213.36 83.82 270)
+		(at 213.36 69.85 90)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify right bottom)
+			(justify left bottom)
 		)
 		(uuid "d3485879-3fcd-4466-850e-0af4aa00cedb")
 	)
@@ -9286,7 +9475,7 @@
 		(uuid "e2d5b9e4-cbb2-451f-a032-a56374c494af")
 	)
 	(label "SWITCH_R"
-		(at 129.54 120.65 180)
+		(at 129.54 133.35 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -9339,7 +9528,7 @@
 		(uuid "e858ad7d-8d92-48a3-a07a-a87ed14e0f23")
 	)
 	(label "SWITCH_B"
-		(at 129.54 125.73 180)
+		(at 129.54 138.43 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -9379,12 +9568,12 @@
 		(uuid "f0e88ac5-35b9-4648-99f8-d48dd334c45d")
 	)
 	(label "HDMI_D2+"
-		(at 205.74 69.85 90)
+		(at 205.74 83.82 270)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify left bottom)
+			(justify right bottom)
 		)
 		(uuid "f8b49299-5355-4ac0-8f26-230cb07f8f7c")
 	)
@@ -10094,6 +10283,85 @@
 			(project "rgblast-sms"
 				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
 					(reference "R64")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Mechanical:MountingHole_Pad")
+		(at 261.62 171.45 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(uuid "0e825130-bd1e-4318-9210-58ddbe07e99c")
+		(property "Reference" "H4"
+			(at 264.16 168.9099 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "MountingHole_Pad"
+			(at 264.16 171.4499 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "TestPoint:TestPoint_THTPad_D2.5mm_Drill1.2mm"
+			(at 261.62 171.45 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 261.62 171.45 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Mounting Hole with connection"
+			(at 261.62 171.45 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "e0ade369-fb42-4588-b4c5-af51175abbf1")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "H4")
 					(unit 1)
 				)
 			)
@@ -11173,7 +11441,7 @@
 	)
 	(symbol
 		(lib_id "Mechanical:MountingHole")
-		(at 207.01 176.53 0)
+		(at 207.01 170.18 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -11184,7 +11452,7 @@
 		(fields_autoplaced yes)
 		(uuid "24245908-cf35-46e3-82df-20f1b47149ba")
 		(property "Reference" "H2"
-			(at 209.55 175.2599 0)
+			(at 209.55 168.9099 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -11195,7 +11463,7 @@
 			)
 		)
 		(property "Value" "MountingHole"
-			(at 209.55 177.7999 0)
+			(at 209.55 171.4499 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -11206,7 +11474,7 @@
 			)
 		)
 		(property "Footprint" "MountingHole:ToolingHole_1.152mm"
-			(at 207.01 176.53 0)
+			(at 207.01 170.18 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -11217,7 +11485,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 207.01 176.53 0)
+			(at 207.01 170.18 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -11228,7 +11496,7 @@
 			)
 		)
 		(property "Description" "Mounting Hole without connection"
-			(at 207.01 176.53 0)
+			(at 207.01 170.18 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -11239,7 +11507,7 @@
 			)
 		)
 		(property "Sim.Type" ""
-			(at 207.01 176.53 0)
+			(at 207.01 170.18 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -11708,7 +11976,7 @@
 	)
 	(symbol
 		(lib_id "rgblast-sms-symbols:TLV3502")
-		(at 90.17 135.89 0)
+		(at 90.17 118.11 0)
 		(unit 2)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -11719,7 +11987,7 @@
 		(fields_autoplaced yes)
 		(uuid "2c7f354f-6ada-4e7c-ac71-9d000424ad85")
 		(property "Reference" "U7"
-			(at 90.17 125.73 0)
+			(at 90.17 107.95 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -11729,7 +11997,7 @@
 			)
 		)
 		(property "Value" "TLV3502 / COS3502SR"
-			(at 90.17 128.27 0)
+			(at 90.17 110.49 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -11739,7 +12007,7 @@
 			)
 		)
 		(property "Footprint" "rgblast-sms-footprints:SOIC-8_3.9x4.9mm_P1.27mm"
-			(at 90.17 135.89 0)
+			(at 90.17 118.11 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -11750,7 +12018,7 @@
 			)
 		)
 		(property "Datasheet" "https://www.ti.com/lit/ds/symlink/tlv3502.pdf"
-			(at 90.17 135.89 0)
+			(at 90.17 118.11 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -11761,7 +12029,7 @@
 			)
 		)
 		(property "Description" "Dual High Speed Push-Pull Output Comparator, SOIC-8"
-			(at 90.17 135.89 0)
+			(at 90.17 118.11 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -11772,7 +12040,7 @@
 			)
 		)
 		(property "KiLib_Generator" "package/gullwing"
-			(at 90.17 135.89 0)
+			(at 90.17 118.11 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -11783,7 +12051,7 @@
 			)
 		)
 		(property "Sim.Type" ""
-			(at 90.17 135.89 0)
+			(at 90.17 118.11 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -17630,7 +17898,7 @@
 	)
 	(symbol
 		(lib_id "rgblast-sms-symbols:TLV3502")
-		(at 90.17 101.6 0)
+		(at 90.17 153.67 0)
 		(unit 2)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -17641,7 +17909,7 @@
 		(fields_autoplaced yes)
 		(uuid "8c31f6f8-d196-448d-a75e-4da87b1c4a57")
 		(property "Reference" "U8"
-			(at 90.17 91.44 0)
+			(at 90.17 143.51 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -17651,7 +17919,7 @@
 			)
 		)
 		(property "Value" "TLV3502 / COS3502SR"
-			(at 90.17 93.98 0)
+			(at 90.17 146.05 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -17661,7 +17929,7 @@
 			)
 		)
 		(property "Footprint" "rgblast-sms-footprints:SOIC-8_3.9x4.9mm_P1.27mm"
-			(at 90.17 101.6 0)
+			(at 90.17 153.67 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -17672,7 +17940,7 @@
 			)
 		)
 		(property "Datasheet" "https://www.ti.com/lit/ds/symlink/tlv3502.pdf"
-			(at 90.17 101.6 0)
+			(at 90.17 153.67 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -17683,7 +17951,7 @@
 			)
 		)
 		(property "Description" "Dual High Speed Push-Pull Output Comparator, SOIC-8"
-			(at 90.17 101.6 0)
+			(at 90.17 153.67 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -17694,7 +17962,7 @@
 			)
 		)
 		(property "KiLib_Generator" "package/gullwing"
-			(at 90.17 101.6 0)
+			(at 90.17 153.67 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -17705,7 +17973,7 @@
 			)
 		)
 		(property "Sim.Type" ""
-			(at 90.17 101.6 0)
+			(at 90.17 153.67 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -18013,6 +18281,84 @@
 			(project "rgblast-sms"
 				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
 					(reference "#PWR020")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Mechanical:MountingHole_Pad")
+		(at 256.54 171.45 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "90d6ea1e-43ce-415e-9d97-e343bcd06565")
+		(property "Reference" "H3"
+			(at 253.746 169.164 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Value" "MountingHole_Pad"
+			(at 254 171.45 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" "TestPoint:TestPoint_THTPad_D2.5mm_Drill1.2mm"
+			(at 256.54 171.45 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 256.54 171.45 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Mounting Hole with connection"
+			(at 256.54 171.45 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "e0ade369-fb42-4588-b4c5-af51175abbf2")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "H3")
 					(unit 1)
 				)
 			)
@@ -18432,7 +18778,7 @@
 	)
 	(symbol
 		(lib_id "rgblast-sms-symbols:TLV3502")
-		(at 90.17 153.67 0)
+		(at 90.17 101.6 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -18443,7 +18789,7 @@
 		(fields_autoplaced yes)
 		(uuid "9d656c83-784a-4c6b-a2f1-40dcd3886378")
 		(property "Reference" "U7"
-			(at 90.17 143.51 0)
+			(at 90.17 91.44 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -18453,7 +18799,7 @@
 			)
 		)
 		(property "Value" "TLV3502 / COS3502SR"
-			(at 90.17 146.05 0)
+			(at 90.17 93.98 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -18463,7 +18809,7 @@
 			)
 		)
 		(property "Footprint" "rgblast-sms-footprints:SOIC-8_3.9x4.9mm_P1.27mm"
-			(at 90.17 153.67 0)
+			(at 90.17 101.6 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -18474,7 +18820,7 @@
 			)
 		)
 		(property "Datasheet" "https://www.ti.com/lit/ds/symlink/tlv3502.pdf"
-			(at 90.17 153.67 0)
+			(at 90.17 101.6 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -18485,7 +18831,7 @@
 			)
 		)
 		(property "Description" "Dual High Speed Push-Pull Output Comparator, SOIC-8"
-			(at 90.17 153.67 0)
+			(at 90.17 101.6 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -18496,7 +18842,7 @@
 			)
 		)
 		(property "KiLib_Generator" "package/gullwing"
-			(at 90.17 153.67 0)
+			(at 90.17 101.6 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -18507,7 +18853,7 @@
 			)
 		)
 		(property "Sim.Type" ""
-			(at 90.17 153.67 0)
+			(at 90.17 101.6 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -21710,6 +22056,168 @@
 		)
 	)
 	(symbol
+		(lib_id "Connector_Generic:Conn_01x03")
+		(at 110.49 186.69 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(uuid "d0822ee1-16be-493e-b621-0d53f64e1381")
+		(property "Reference" "J1"
+			(at 113.03 185.4199 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "Conn_01x03"
+			(at 113.03 187.9599 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical"
+			(at 110.49 186.69 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 110.49 186.69 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Generic connector, single row, 01x03, script generated (kicad-library-utils/schlib/autogen/connector/)"
+			(at 110.49 186.69 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "44e00e89-db15-47a6-ad5e-7fcc782157b6")
+		)
+		(pin "3"
+			(uuid "83e635f3-3da7-4916-9735-2d44be6107c5")
+		)
+		(pin "2"
+			(uuid "b9e899d2-2455-4608-9aef-467a5509dac0")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "J1")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "power:GND")
+		(at 259.08 175.26 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "d091fd94-f819-42bc-90d1-c662a74deb76")
+		(property "Reference" "#PWR036"
+			(at 259.08 181.61 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "GND"
+			(at 259.08 179.07 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 259.08 175.26 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 259.08 175.26 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+			(at 259.08 175.26 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "04e14cc4-046e-40eb-9d68-7ba229ab631b")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "#PWR036")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
 		(lib_id "power:+5V")
 		(at 35.56 73.66 0)
 		(unit 1)
@@ -22347,7 +22855,7 @@
 	)
 	(symbol
 		(lib_id "Mechanical:MountingHole")
-		(at 182.88 176.53 0)
+		(at 182.88 170.18 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -22358,7 +22866,7 @@
 		(fields_autoplaced yes)
 		(uuid "e09a109f-84f5-407d-b429-45a61109f178")
 		(property "Reference" "H1"
-			(at 185.42 175.2599 0)
+			(at 185.42 168.9099 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -22369,7 +22877,7 @@
 			)
 		)
 		(property "Value" "MountingHole"
-			(at 185.42 177.7999 0)
+			(at 185.42 171.4499 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -22380,7 +22888,7 @@
 			)
 		)
 		(property "Footprint" "MountingHole:ToolingHole_1.152mm"
-			(at 182.88 176.53 0)
+			(at 182.88 170.18 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22391,7 +22899,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 182.88 176.53 0)
+			(at 182.88 170.18 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22402,7 +22910,7 @@
 			)
 		)
 		(property "Description" "Mounting Hole without connection"
-			(at 182.88 176.53 0)
+			(at 182.88 170.18 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22413,7 +22921,7 @@
 			)
 		)
 		(property "Sim.Type" ""
-			(at 182.88 176.53 0)
+			(at 182.88 170.18 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -23168,7 +23676,7 @@
 	)
 	(symbol
 		(lib_id "rgblast-sms-symbols:TLV3502")
-		(at 90.17 118.11 0)
+		(at 90.17 135.89 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -23179,7 +23687,7 @@
 		(fields_autoplaced yes)
 		(uuid "f555ea56-d219-44ba-908e-dbe43d43dc52")
 		(property "Reference" "U8"
-			(at 90.17 107.95 0)
+			(at 90.17 125.73 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -23189,7 +23697,7 @@
 			)
 		)
 		(property "Value" "TLV3502 / COS3502SR"
-			(at 90.17 110.49 0)
+			(at 90.17 128.27 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -23199,7 +23707,7 @@
 			)
 		)
 		(property "Footprint" "rgblast-sms-footprints:SOIC-8_3.9x4.9mm_P1.27mm"
-			(at 90.17 118.11 0)
+			(at 90.17 135.89 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -23210,7 +23718,7 @@
 			)
 		)
 		(property "Datasheet" "https://www.ti.com/lit/ds/symlink/tlv3502.pdf"
-			(at 90.17 118.11 0)
+			(at 90.17 135.89 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -23221,7 +23729,7 @@
 			)
 		)
 		(property "Description" "Dual High Speed Push-Pull Output Comparator, SOIC-8"
-			(at 90.17 118.11 0)
+			(at 90.17 135.89 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -23232,7 +23740,7 @@
 			)
 		)
 		(property "KiLib_Generator" "package/gullwing"
-			(at 90.17 118.11 0)
+			(at 90.17 135.89 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -23243,7 +23751,7 @@
 			)
 		)
 		(property "Sim.Type" ""
-			(at 90.17 118.11 0)
+			(at 90.17 135.89 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)

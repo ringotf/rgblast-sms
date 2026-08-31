@@ -19,10 +19,10 @@
     "selection_filter": {
       "dimensions": false,
       "footprints": true,
-      "graphics": false,
+      "graphics": true,
       "keepouts": false,
-      "lockedItems": false,
-      "otherItems": false,
+      "lockedItems": true,
+      "otherItems": true,
       "pads": false,
       "text": true,
       "tracks": true,
@@ -52,7 +52,7 @@
       "board_outline_area",
       "ly_points"
     ],
-    "visible_layers": "ffffffff_ffffffff_ffffd575_575f55f5",
+    "visible_layers": "ffffffff_ffffffff_ffffd575_d75555f7",
     "zone_display_mode": 0
   },
   "git": {
@@ -100,7 +100,7 @@
       91,
       71,
       91,
-      398
+      402
     ],
     "custom_group_rules": [],
     "expanded_rows": [],
