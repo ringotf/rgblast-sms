@@ -5315,6 +5315,12 @@
 		(uuid "0e14125b-9556-437d-936b-7e9220a99ace")
 	)
 	(junction
+		(at 259.08 173.99)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "0e8fab31-0703-4519-b240-00ed48ebee9b")
+	)
+	(junction
 		(at 203.2 158.75)
 		(diameter 0)
 		(color 0 0 0 0)
@@ -5399,6 +5405,12 @@
 		(uuid "3d93fcc4-5a1c-43a8-9ac0-7798e8b9ddba")
 	)
 	(junction
+		(at 259.08 177.8)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "3ee16479-b270-49d0-9eaf-8260abd86e22")
+	)
+	(junction
 		(at 81.28 60.96)
 		(diameter 0)
 		(color 0 0 0 0)
@@ -5445,12 +5457,6 @@
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "5eb4f833-864b-448a-bd9e-750938a52f66")
-	)
-	(junction
-		(at 259.08 173.99)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "5fa6b226-4cc6-40ca-ac1f-03e8ce19e114")
 	)
 	(junction
 		(at 81.28 49.53)
@@ -5816,6 +5822,16 @@
 	)
 	(wire
 		(pts
+			(xy 127 133.35) (xy 129.54 133.35)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "0c0548fa-3e4b-4005-ad31-2cf06bcdbc58")
+	)
+	(wire
+		(pts
 			(xy 251.46 19.05) (xy 261.62 19.05)
 		)
 		(stroke
@@ -5976,13 +5992,13 @@
 	)
 	(wire
 		(pts
-			(xy 161.29 133.35) (xy 158.75 133.35)
+			(xy 161.29 135.89) (xy 158.75 135.89)
 		)
 		(stroke
 			(width 0)
 			(type default)
 		)
-		(uuid "1b33efaa-6c88-42d5-8fb6-fae1b19e6b86")
+		(uuid "1ae7f520-04cb-4516-ab72-c5995c356566")
 	)
 	(wire
 		(pts
@@ -6043,6 +6059,16 @@
 			(type default)
 		)
 		(uuid "203d324f-b2b5-4fc4-9902-eea2b20d0fdd")
+	)
+	(wire
+		(pts
+			(xy 125.73 120.65) (xy 129.54 120.65)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "20e11301-c47d-41b8-988f-ad778ff2bc67")
 	)
 	(wire
 		(pts
@@ -6136,6 +6162,16 @@
 	)
 	(wire
 		(pts
+			(xy 127 135.89) (xy 129.54 135.89)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "2d63280c-592b-4655-b4bc-4fc27731aad5")
+	)
+	(wire
+		(pts
 			(xy 158.75 78.74) (xy 154.94 78.74)
 		)
 		(stroke
@@ -6143,6 +6179,16 @@
 			(type default)
 		)
 		(uuid "2e5acc6d-7c4f-4ef9-815b-d09940616c01")
+	)
+	(wire
+		(pts
+			(xy 261.62 179.07) (xy 261.62 177.8)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "2ef74299-9a33-4d04-9aa5-2549585474ad")
 	)
 	(wire
 		(pts
@@ -6386,16 +6432,6 @@
 	)
 	(wire
 		(pts
-			(xy 161.29 138.43) (xy 158.75 138.43)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "464a5533-d3aa-4457-a94b-ff8d6153a133")
-	)
-	(wire
-		(pts
 			(xy 275.59 85.09) (xy 275.59 87.63)
 		)
 		(stroke
@@ -6423,16 +6459,6 @@
 			(type default)
 		)
 		(uuid "499efbdd-5ca8-4dd6-b4bb-7303a02522a6")
-	)
-	(wire
-		(pts
-			(xy 127 130.81) (xy 129.54 130.81)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "4ab3d169-1202-475c-bacb-c982f9f48325")
 	)
 	(wire
 		(pts
@@ -6696,16 +6722,6 @@
 	)
 	(wire
 		(pts
-			(xy 161.29 130.81) (xy 158.75 130.81)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "601afe2c-1e9d-4401-8c4c-0ae7763f2127")
-	)
-	(wire
-		(pts
 			(xy 31.75 147.32) (xy 31.75 146.05)
 		)
 		(stroke
@@ -6936,6 +6952,16 @@
 	)
 	(wire
 		(pts
+			(xy 252.73 179.07) (xy 255.27 179.07)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "705ce65c-051c-402b-8068-f3bf1f3b0c9d")
+	)
+	(wire
+		(pts
 			(xy 148.59 87.63) (xy 148.59 88.9)
 		)
 		(stroke
@@ -7023,6 +7049,16 @@
 			(type default)
 		)
 		(uuid "7b6af5ce-2ce1-4a21-b1db-fbf6e33b6f07")
+	)
+	(wire
+		(pts
+			(xy 255.27 177.8) (xy 259.08 177.8)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "7bc495da-a48e-4e77-af42-04f6b9bcbecb")
 	)
 	(wire
 		(pts
@@ -7143,6 +7179,16 @@
 			(type default)
 		)
 		(uuid "889425bd-6eba-456a-9fa2-36eb5ba801ef")
+	)
+	(wire
+		(pts
+			(xy 127 130.81) (xy 129.54 130.81)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "89d81122-3c45-44cb-9fe1-df40a0baab70")
 	)
 	(wire
 		(pts
@@ -7306,6 +7352,16 @@
 	)
 	(wire
 		(pts
+			(xy 161.29 130.81) (xy 158.75 130.81)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "96e4054c-45b6-44b8-b4cd-0daf448a9b12")
+	)
+	(wire
+		(pts
 			(xy 269.24 142.24) (xy 269.24 143.51)
 		)
 		(stroke
@@ -7363,6 +7419,26 @@
 			(type default)
 		)
 		(uuid "9a6486c3-a2dd-4f05-9bd9-df502116053b")
+	)
+	(wire
+		(pts
+			(xy 127 138.43) (xy 129.54 138.43)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "9ade613d-225a-4f09-81e7-2adb3f10b709")
+	)
+	(wire
+		(pts
+			(xy 259.08 173.99) (xy 259.08 177.8)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "9baa7d5c-1d2d-4a8c-80ab-7f2ab4d3be25")
 	)
 	(wire
 		(pts
@@ -7446,6 +7522,16 @@
 	)
 	(wire
 		(pts
+			(xy 264.16 179.07) (xy 261.62 179.07)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "a65ce552-ff4f-4370-b1a0-a4f223604c1f")
+	)
+	(wire
+		(pts
 			(xy 31.75 123.19) (xy 49.53 123.19)
 		)
 		(stroke
@@ -7506,6 +7592,16 @@
 	)
 	(wire
 		(pts
+			(xy 125.73 125.73) (xy 129.54 125.73)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "abb1c3bd-e1c1-4ab4-8a2b-39bedddb2a01")
+	)
+	(wire
+		(pts
 			(xy 128.27 113.03) (xy 129.54 113.03)
 		)
 		(stroke
@@ -7556,6 +7652,16 @@
 	)
 	(wire
 		(pts
+			(xy 161.29 133.35) (xy 158.75 133.35)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "aee9ef69-e9db-416e-a346-2c858177bbd6")
+	)
+	(wire
+		(pts
 			(xy 31.75 100.33) (xy 30.48 100.33)
 		)
 		(stroke
@@ -7593,6 +7699,16 @@
 			(type default)
 		)
 		(uuid "b311881e-5414-4b4a-98f6-744c85591582")
+	)
+	(wire
+		(pts
+			(xy 255.27 177.8) (xy 255.27 179.07)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "b3374329-70ed-4f68-816d-86b7bca45186")
 	)
 	(wire
 		(pts
@@ -7906,6 +8022,16 @@
 	)
 	(wire
 		(pts
+			(xy 161.29 138.43) (xy 158.75 138.43)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "c9e33b47-ae25-4a03-99ad-8d9d9c163ceb")
+	)
+	(wire
+		(pts
 			(xy 52.07 48.26) (xy 36.83 48.26)
 		)
 		(stroke
@@ -8086,6 +8212,16 @@
 	)
 	(wire
 		(pts
+			(xy 125.73 123.19) (xy 129.54 123.19)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "de4daf74-74a4-4a4c-8ab6-0964f2084420")
+	)
+	(wire
+		(pts
 			(xy 245.11 153.67) (xy 245.11 158.75)
 		)
 		(stroke
@@ -8186,16 +8322,6 @@
 	)
 	(wire
 		(pts
-			(xy 259.08 175.26) (xy 259.08 173.99)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "e79ef8f1-7391-4bc3-994e-78115af18ea3")
-	)
-	(wire
-		(pts
 			(xy 31.75 101.6) (xy 31.75 100.33)
 		)
 		(stroke
@@ -8266,16 +8392,6 @@
 	)
 	(wire
 		(pts
-			(xy 161.29 135.89) (xy 158.75 135.89)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "eacafadc-23f3-488d-a95c-15e02cf1e9a6")
-	)
-	(wire
-		(pts
 			(xy 146.05 144.78) (xy 146.05 143.51)
 		)
 		(stroke
@@ -8343,6 +8459,16 @@
 			(type default)
 		)
 		(uuid "f029c466-51c6-4f5b-940f-1b1e64041885")
+	)
+	(wire
+		(pts
+			(xy 127 128.27) (xy 129.54 128.27)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "f0476d76-c536-4439-ba9a-1eaa53b82a9d")
 	)
 	(wire
 		(pts
@@ -8476,6 +8602,16 @@
 	)
 	(wire
 		(pts
+			(xy 261.62 177.8) (xy 259.08 177.8)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "fa322c94-9f1a-4aa4-ab5c-13431afe02df")
+	)
+	(wire
+		(pts
 			(xy 52.07 49.53) (xy 52.07 48.26)
 		)
 		(stroke
@@ -8555,12 +8691,12 @@
 		(uuid "012c5914-882d-4f28-97c2-411921ee5ff8")
 	)
 	(label "PICO_HDMI_CLK+"
-		(at 161.29 133.35 0)
+		(at 127 135.89 180)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify left bottom)
+			(justify right bottom)
 		)
 		(uuid "04916f98-2e6c-4a45-8c56-d9a344be7833")
 	)
@@ -8575,12 +8711,12 @@
 		(uuid "04d19f96-f121-4cee-9bab-1a5ce07b0266")
 	)
 	(label "PICO_HDMI_CLK-"
-		(at 161.29 138.43 0)
+		(at 127 138.43 180)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify left bottom)
+			(justify right bottom)
 		)
 		(uuid "05d7dac0-0214-45e0-819d-a6347fe76f8a")
 	)
@@ -8615,7 +8751,7 @@
 		(uuid "0e82e89c-2142-4e43-b3cc-2fb0e8074219")
 	)
 	(label "HDMI_D1-"
-		(at 213.36 83.82 270)
+		(at 205.74 83.82 270)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -8635,12 +8771,12 @@
 		(uuid "1035b197-494d-444f-b85e-ff5e567fd50a")
 	)
 	(label "PICO_HDMI_D2-"
-		(at 161.29 135.89 0)
+		(at 143.51 144.78 270)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify left bottom)
+			(justify right bottom)
 		)
 		(uuid "125013ff-da80-469b-b69c-31d813f4b61d")
 	)
@@ -8765,12 +8901,12 @@
 		(uuid "39026044-221a-4b5b-8036-1f56367e94a0")
 	)
 	(label "PWM_3"
-		(at 127 130.81 180)
+		(at 161.29 130.81 0)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify right bottom)
+			(justify left bottom)
 		)
 		(uuid "3ad165b6-2327-496f-b95e-c6e017ab183a")
 	)
@@ -8785,12 +8921,12 @@
 		(uuid "420eefeb-5a1b-4b69-88f3-1a1032ef68c9")
 	)
 	(label "HDMI_CLK-"
-		(at 237.49 83.82 270)
+		(at 229.87 69.85 90)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify right bottom)
+			(justify left bottom)
 		)
 		(uuid "44806f02-5849-48be-ae9c-0c7ea3ce530d")
 	)
@@ -8825,7 +8961,7 @@
 		(uuid "4affe089-7101-4c46-b79a-eb01e840bf04")
 	)
 	(label "PICO_CSYNC"
-		(at 129.54 128.27 180)
+		(at 138.43 146.05 270)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -8835,7 +8971,7 @@
 		(uuid "4c2174c7-debe-4506-b881-2b4007c26603")
 	)
 	(label "PWM_CSYNC"
-		(at 160.02 105.41 0)
+		(at 161.29 135.89 0)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -8895,17 +9031,17 @@
 		(uuid "566ce2a3-273d-4a3b-9120-c247ca4920a0")
 	)
 	(label "HDMI_D0-"
-		(at 229.87 69.85 90)
+		(at 213.36 83.82 270)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify left bottom)
+			(justify right bottom)
 		)
 		(uuid "5999b3eb-ef0c-46fa-8450-f9b16146b21d")
 	)
 	(label "ADC_0"
-		(at 129.54 120.65 180)
+		(at 127 128.27 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -9035,17 +9171,17 @@
 		(uuid "718cba0a-8a84-458d-a039-dc4f37ba960b")
 	)
 	(label "PICO_HDMI_D0-"
-		(at 143.51 144.78 270)
+		(at 161.29 138.43 0)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify right bottom)
+			(justify left bottom)
 		)
 		(uuid "72099853-ed6b-4ed9-a7bb-dc377d8dc9f3")
 	)
 	(label "SWITCH_G"
-		(at 129.54 135.89 180)
+		(at 125.73 123.19 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -9075,12 +9211,12 @@
 		(uuid "7f0824bc-1d3f-4a04-9e10-d9d031785f2f")
 	)
 	(label "HDMI_CLK+"
-		(at 237.49 69.85 90)
+		(at 229.87 83.82 270)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify left bottom)
+			(justify right bottom)
 		)
 		(uuid "86bb6965-90e6-4fda-8a25-357ce9f45b8e")
 	)
@@ -9105,7 +9241,7 @@
 		(uuid "8e5b7fd0-3941-4912-b45b-c85bab007c2d")
 	)
 	(label "PICO_NTSC{slash}PAL"
-		(at 161.29 125.73 0)
+		(at 161.29 123.19 0)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -9155,7 +9291,7 @@
 		(uuid "a5d64e7f-cef1-46e6-940e-a7fd42d772b5")
 	)
 	(label "ADC_1"
-		(at 129.54 123.19 180)
+		(at 127 130.81 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -9185,12 +9321,12 @@
 		(uuid "a895fb62-ad18-45fd-9daa-5b8a8c462f77")
 	)
 	(label "HDMI_D0+"
-		(at 229.87 83.82 270)
+		(at 213.36 69.85 90)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify right bottom)
+			(justify left bottom)
 		)
 		(uuid "aa27aeac-c946-4724-9140-f2be5c8add3f")
 	)
@@ -9215,7 +9351,7 @@
 		(uuid "b1071e1b-778d-4ef2-9ac3-171e4a481d13")
 	)
 	(label "ADC_2"
-		(at 129.54 125.73 180)
+		(at 127 133.35 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -9225,7 +9361,7 @@
 		(uuid "b24e5196-e12a-4335-b904-23cbf6258013")
 	)
 	(label "PICO_Pause"
-		(at 161.29 128.27 0)
+		(at 161.29 125.73 0)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -9295,7 +9431,7 @@
 		(uuid "c21cfc00-6ec7-424b-bd1c-1d1061104209")
 	)
 	(label "HDMI_D2-"
-		(at 205.74 69.85 90)
+		(at 237.49 69.85 90)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -9305,12 +9441,12 @@
 		(uuid "c2c2dd0d-0e6d-45a6-95ac-10449aeadfd9")
 	)
 	(label "PICO_HDMI_D0+"
-		(at 140.97 144.78 270)
+		(at 161.29 133.35 0)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify right bottom)
+			(justify left bottom)
 		)
 		(uuid "c30aac26-1fc1-4d6f-bade-cbf29cc5dd4b")
 	)
@@ -9365,12 +9501,12 @@
 		(uuid "cc8e7141-8a87-4abf-be2a-1c133fafe614")
 	)
 	(label "PWM_2"
-		(at 138.43 146.05 270)
+		(at 160.02 105.41 0)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify right bottom)
+			(justify left bottom)
 		)
 		(uuid "ce0dbd22-dd2d-4aa6-973d-d9de8bf094a2")
 	)
@@ -9385,7 +9521,7 @@
 		(uuid "cf739c2a-cd20-4d8c-99e1-245487fc7611")
 	)
 	(label "HDMI_D1+"
-		(at 213.36 69.85 90)
+		(at 205.74 69.85 90)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -9395,7 +9531,7 @@
 		(uuid "d3485879-3fcd-4466-850e-0af4aa00cedb")
 	)
 	(label "PICO_HPD"
-		(at 161.29 123.19 0)
+		(at 161.29 128.27 0)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -9425,12 +9561,12 @@
 		(uuid "d819388f-8685-4fbc-a518-5c915d6b98ee")
 	)
 	(label "PICO_HDMI_D2+"
-		(at 161.29 130.81 0)
+		(at 140.97 144.78 270)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify left bottom)
+			(justify right bottom)
 		)
 		(uuid "d83aed1f-b025-49df-b94a-b3b87eb0a076")
 	)
@@ -9475,7 +9611,7 @@
 		(uuid "e2d5b9e4-cbb2-451f-a032-a56374c494af")
 	)
 	(label "SWITCH_R"
-		(at 129.54 133.35 180)
+		(at 125.73 120.65 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -9528,7 +9664,7 @@
 		(uuid "e858ad7d-8d92-48a3-a07a-a87ed14e0f23")
 	)
 	(label "SWITCH_B"
-		(at 129.54 138.43 180)
+		(at 125.73 125.73 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -9568,7 +9704,7 @@
 		(uuid "f0e88ac5-35b9-4648-99f8-d48dd334c45d")
 	)
 	(label "HDMI_D2+"
-		(at 205.74 83.82 270)
+		(at 237.49 83.82 270)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -12645,9 +12781,9 @@
 		(body_style 1)
 		(exclude_from_sim no)
 		(in_bom no)
-		(on_board yes)
+		(on_board no)
 		(in_pos_files no)
-		(dnp no)
+		(dnp yes)
 		(uuid "37eb3cdf-2077-4e75-8f06-931859182374")
 		(property "Reference" "J11"
 			(at 84.455 39.37 0)
@@ -18778,7 +18914,7 @@
 	)
 	(symbol
 		(lib_id "rgblast-sms-symbols:TLV3502")
-		(at 90.17 101.6 0)
+		(at 90.17 135.89 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -18789,7 +18925,7 @@
 		(fields_autoplaced yes)
 		(uuid "9d656c83-784a-4c6b-a2f1-40dcd3886378")
 		(property "Reference" "U7"
-			(at 90.17 91.44 0)
+			(at 90.17 125.73 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -18799,7 +18935,7 @@
 			)
 		)
 		(property "Value" "TLV3502 / COS3502SR"
-			(at 90.17 93.98 0)
+			(at 90.17 128.27 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -18809,7 +18945,7 @@
 			)
 		)
 		(property "Footprint" "rgblast-sms-footprints:SOIC-8_3.9x4.9mm_P1.27mm"
-			(at 90.17 101.6 0)
+			(at 90.17 135.89 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -18820,7 +18956,7 @@
 			)
 		)
 		(property "Datasheet" "https://www.ti.com/lit/ds/symlink/tlv3502.pdf"
-			(at 90.17 101.6 0)
+			(at 90.17 135.89 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -18831,7 +18967,7 @@
 			)
 		)
 		(property "Description" "Dual High Speed Push-Pull Output Comparator, SOIC-8"
-			(at 90.17 101.6 0)
+			(at 90.17 135.89 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -18842,7 +18978,7 @@
 			)
 		)
 		(property "KiLib_Generator" "package/gullwing"
-			(at 90.17 101.6 0)
+			(at 90.17 135.89 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -18853,7 +18989,7 @@
 			)
 		)
 		(property "Sim.Type" ""
-			(at 90.17 101.6 0)
+			(at 90.17 135.89 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -19618,9 +19754,9 @@
 		(body_style 1)
 		(exclude_from_sim no)
 		(in_bom no)
-		(on_board yes)
+		(on_board no)
 		(in_pos_files no)
-		(dnp no)
+		(dnp yes)
 		(uuid "ab2d4130-c1ca-4ca3-8e03-21a3a85541f1")
 		(property "Reference" "J2"
 			(at 23.495 29.21 0)
@@ -22142,7 +22278,7 @@
 	)
 	(symbol
 		(lib_id "power:GND")
-		(at 259.08 175.26 0)
+		(at 259.08 177.8 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -22152,7 +22288,7 @@
 		(dnp no)
 		(uuid "d091fd94-f819-42bc-90d1-c662a74deb76")
 		(property "Reference" "#PWR036"
-			(at 259.08 181.61 0)
+			(at 259.08 184.15 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22163,7 +22299,7 @@
 			)
 		)
 		(property "Value" "GND"
-			(at 259.08 179.07 0)
+			(at 259.08 181.61 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -22173,7 +22309,7 @@
 			)
 		)
 		(property "Footprint" ""
-			(at 259.08 175.26 0)
+			(at 259.08 177.8 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22184,7 +22320,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 259.08 175.26 0)
+			(at 259.08 177.8 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22195,7 +22331,7 @@
 			)
 		)
 		(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
-			(at 259.08 175.26 0)
+			(at 259.08 177.8 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22212,6 +22348,85 @@
 			(project "rgblast-sms"
 				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
 					(reference "#PWR036")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Mechanical:MountingHole_Pad")
+		(at 264.16 176.53 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(uuid "d0dda66d-1749-405c-85e4-43c0dc51f67f")
+		(property "Reference" "H6"
+			(at 266.7 173.9899 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "MountingHole_Pad"
+			(at 266.7 176.5299 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "TestPoint:TestPoint_THTPad_D2.5mm_Drill1.2mm"
+			(at 264.16 176.53 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 264.16 176.53 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Mounting Hole with connection"
+			(at 264.16 176.53 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "08c7443b-1f00-4d19-8624-41ed4cbae5ce")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "H6")
 					(unit 1)
 				)
 			)
@@ -22947,9 +23162,9 @@
 		(body_style 1)
 		(exclude_from_sim no)
 		(in_bom no)
-		(on_board yes)
+		(on_board no)
 		(in_pos_files no)
-		(dnp no)
+		(dnp yes)
 		(uuid "e57abb0f-abcf-4fbd-825d-979471b0269f")
 		(property "Reference" "J3"
 			(at 24.765 16.51 0)
@@ -23676,7 +23891,7 @@
 	)
 	(symbol
 		(lib_id "rgblast-sms-symbols:TLV3502")
-		(at 90.17 135.89 0)
+		(at 90.17 101.6 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -23687,7 +23902,7 @@
 		(fields_autoplaced yes)
 		(uuid "f555ea56-d219-44ba-908e-dbe43d43dc52")
 		(property "Reference" "U8"
-			(at 90.17 125.73 0)
+			(at 90.17 91.44 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -23697,7 +23912,7 @@
 			)
 		)
 		(property "Value" "TLV3502 / COS3502SR"
-			(at 90.17 128.27 0)
+			(at 90.17 93.98 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -23707,7 +23922,7 @@
 			)
 		)
 		(property "Footprint" "rgblast-sms-footprints:SOIC-8_3.9x4.9mm_P1.27mm"
-			(at 90.17 135.89 0)
+			(at 90.17 101.6 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -23718,7 +23933,7 @@
 			)
 		)
 		(property "Datasheet" "https://www.ti.com/lit/ds/symlink/tlv3502.pdf"
-			(at 90.17 135.89 0)
+			(at 90.17 101.6 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -23729,7 +23944,7 @@
 			)
 		)
 		(property "Description" "Dual High Speed Push-Pull Output Comparator, SOIC-8"
-			(at 90.17 135.89 0)
+			(at 90.17 101.6 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -23740,7 +23955,7 @@
 			)
 		)
 		(property "KiLib_Generator" "package/gullwing"
-			(at 90.17 135.89 0)
+			(at 90.17 101.6 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -23751,7 +23966,7 @@
 			)
 		)
 		(property "Sim.Type" ""
-			(at 90.17 135.89 0)
+			(at 90.17 101.6 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -23789,6 +24004,84 @@
 			(project "rgblast-sms"
 				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
 					(reference "U8")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Mechanical:MountingHole_Pad")
+		(at 252.73 176.53 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "f66b34ec-3f02-46da-8889-53a0c9eb13df")
+		(property "Reference" "H5"
+			(at 249.936 174.244 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Value" "MountingHole_Pad"
+			(at 250.19 176.53 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" "TestPoint:TestPoint_THTPad_D2.5mm_Drill1.2mm"
+			(at 252.73 176.53 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 252.73 176.53 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Mounting Hole with connection"
+			(at 252.73 176.53 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "1f9ad8ab-3a71-49b8-bc4c-8d651ead3491")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "H5")
 					(unit 1)
 				)
 			)
