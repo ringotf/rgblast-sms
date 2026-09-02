@@ -1,4 +1,6 @@
+/hw/rgblast-sms-backups
 hw/~*
 hw/fp-info-cache
 /hw/fabrication-toolkit-options.json
+/hw/*.kicad_prl
 /GitExtensions.settings
