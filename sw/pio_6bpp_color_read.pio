@@ -28,7 +28,7 @@ pixloop:
     set pins, 0b100 [4]
     in pins, 3 
 
-    ; Red
+    ; Switch to Red to allow settle before next pixel
     set pins, 0b001 [5]
 
     jmp x-- pixloop 

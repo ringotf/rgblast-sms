@@ -1,6 +1,6 @@
 ; Digital CSYNC from external comparator (threshold PWM on GPIO7 R/C).
 ; Analog CSYNC is sampled on ADC1/GPIO27 only during boot calibration.
-.define csync_gpio 25
+.define csync_gpio 12
 
 .program vsync_detector_split
 .wrap_target

@@ -68,7 +68,10 @@ extern unsigned char SIX_BIT_LUT[512];
 // TODO: confirm right audio pin (GPIO + ADC input). Former black-ref GPIO29/ADC3 is a candidate only.
 #define sms_audio_right_pin 28 //29 //SWAPPED TO TEST NOISE
 #define AUDIO_ADC_RIGHT_INPUT 2 //3 //SWAPPED TO TEST NOISE
-#define AUDIO_RIGHT_PIN_VALID 0 
+#define AUDIO_RIGHT_PIN_VALID 0
+
+// HDMI HPD (GP26): 10k/20k from pin 19. High = sink present.
+#define HPD_PIN 26
 
 
 

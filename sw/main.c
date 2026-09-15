@@ -175,12 +175,12 @@ bool frameReady;
 // sync reading
 // const uint SYNC_OUT_PIN = 22; // this will have to be disabled with FTDI, not enough pins
 // Digital CSYNC: comparator output (threshold from CSYNC_THRESH_PWM_PIN R/C).
-const uint SYNC_IN_PIN = 25;
+const uint SYNC_IN_PIN = 12; //25;
 // Analog CSYNC into the comparator (no longer ADC-sampled for calib).
 //const uint CSYNC_ANALOG_PIN = 27; // was ADC1; free for other use once unrouted
 // R/C-filtered PWM → comparator threshold for CSYNC slicing.
 // GPIO7 = PWM slice 3B (shares slice with FLASH_THRESH_PWM_PIN_3 / GPIO6 = 3A).
-const uint CSYNC_THRESH_PWM_PIN = 7;
+const uint CSYNC_THRESH_PWM_PIN = 23; //7;
 // Spare GPIO: PIO SET-pin pulse on each accepted V (scope for ~50 Hz PAL / ~60 Hz NTSC).
 const uint VSYNC_DEBUG_PIN = 18;
 
@@ -194,7 +194,7 @@ const uint VSYNC_DEBUG_PIN = 18;
 //const uint GREEN_ADC_IN_PIN = 20; //19; // 19, 20, 21
 //const uint GREEN_ADC_OUT_PIN = 8; //11;
 
-const uint RED_ADC_IN_PIN = 12; //0; //26; // 26, 27, 28
+const uint RED_ADC_IN_PIN = 5; //12; //0; //26; // 26, 27, 28
 //const uint RED_ADC_OUT_PIN = 10; //13;
 
 /*
@@ -204,8 +204,8 @@ const uint BLUE_NOT_ENABLE_PIN = 22;
 */
 const uint ADC_PIN_COUNT = 3;
 
-const uint NTSC_PAL_PIN = 5; //28;
-const uint PAUSE_PIN = 6;
+const uint NTSC_PAL_PIN = 28; //5; //28;
+const uint PAUSE_PIN = 27; //6;
 
 
 //const uint SWITCH_DRAIN_PIN = 4;
@@ -215,11 +215,11 @@ const uint PAUSE_PIN = 6;
 // V[i] = Vblack + (i+1)*FLASH_ADC_STEP_MV  for i = 0..2  (~200 mV steps in ~700 mV white).
 // Black pedestal is found digitally via GPIO0 on CSYNC-low porch (no ADC).
 // GPIO4/5 share PWM slice 2 (A/B); GPIO6 is slice 3A.
-const uint FLASH_THRESH_PWM_PIN_1 = 9; //4; // black + 1*step
-const uint FLASH_THRESH_PWM_PIN_2 = 8; //5; // black + 2*step
-const uint FLASH_THRESH_PWM_PIN_3 = 10; //6; // black + 3*step
+const uint FLASH_THRESH_PWM_PIN_1 = 10; //9; //4; // black + 1*step
+const uint FLASH_THRESH_PWM_PIN_2 = 11; //8; //5; // black + 2*step
+const uint FLASH_THRESH_PWM_PIN_3 = 22; //10; //6; // black + 3*step
 // Lowest flash-ADC comparator output (thermometer bit 0) — used for black calib.
-const uint FLASH_ADC_BIT0_PIN = 12; //0; // same as RED_ADC_IN_PIN base
+const uint FLASH_ADC_BIT0_PIN = 5; //12; //0; // same as RED_ADC_IN_PIN base
 
 #define FLASH_ADC_NUM_THRESH 3
 #define FLASH_ADC_STEP_MV 200
@@ -240,10 +240,10 @@ const uint USER_BTN_PIN = 24;
 
 
 //libdvi output
-#define dvi_d2_pins_base 26 //22
-#define dvi_d1_pins_base 22 //20
-#define dvi_d0_pins_base 15 //13
-#define dvi_clk_pins_base 20 //15
+#define dvi_d2_pins_base 13 //26 //22
+#define dvi_d1_pins_base 15 //22 //20
+#define dvi_d0_pins_base 20 //15 //13
+#define dvi_clk_pins_base 8 //20 //15
 
 //
 //libdvi config
@@ -495,9 +495,12 @@ static const uint16_t audio_bias_midpoint = 2048; //ADC is 0-4095 2048 is 1.65v 
 int adc_dma_chan_sample = -1;
 int adc_dma_chan_control = -1;
 
-// Digital CSYNC (GPIO3): HIGH = active video, LOW = blanking / porch.
-// Black / flash-ADC calib samples GPIO0 only while CSYNC is low (back porch).
+// Digital CSYNC: HIGH = active video + back porch, LOW = H/V sync tip.
+// Black calib must sample the back porch (after H rises), not the sync tip —
+// SMS RGB is ~0 V during the tip, which made rungs sit at 200 mV and the
+// picture clip to white.
 #define BLACK_REF_PORCH_SETTLE_US 2
+#define BLACK_REF_H_HIGH_TIMEOUT_US 20
 #define BLACK_REF_EDGE_TIMEOUT_US 200
 #define BLACK_REF_CALIB_DEFAULT_MV 200
 // Raise black (and thus all flash rungs) after digital always-0 finds the transition.
@@ -693,10 +696,21 @@ void core1_main()
 	// ADC + fill timer setup on this core; fill IRQ still runs on core0 (default pool).
 	config_audio();
 
+	dvi0.vertical_repeat = DVI_VERTICAL_REPEAT_SMS;
+	dvi_register_irqs_this_core(&dvi0, DVI_DMA_IRQ);
+
 	while (true) {
-		// Avoid printf on core1 — USB stdio is not multicore-safe and burns stack.
-		dvi0.vertical_repeat = DVI_VERTICAL_REPEAT_SMS;
-		dvi_register_irqs_this_core(&dvi0, DVI_DMA_IRQ);
+		// Wait for HDMI sink (HPD high). Divider holds the pin low when unplugged.
+		while (!gpio_get(HPD_PIN)) {
+			tight_loop_contents();
+		}
+		sleep_ms(50);
+		if (!gpio_get(HPD_PIN)) {
+			continue;
+		}
+
+		fill_framebuffer_with_test_pattern();
+		boot_logo_init();
 		dvi_start(&dvi0);
 		dvi_scanbuf_main_12bpp_noqueue_sms(&dvi0, IMAGE_DATA);
 		dvi_stop(&dvi0);
@@ -1376,8 +1390,15 @@ static pwm_ref_t csync_thresh_pwm;
 
 // Fallback CSYNC comparator mid (~1.65 V) if digital activity search fails.
 #define CSYNC_CALIB_DEFAULT_MV 1650
+// Floor for CSYNC PWM (mV). Below this, a floating analog CSYNC chatters the
+// comparator, vsync PIO arms capture, and the testcard gets eaten. Real SMS
+// analog CSYNC sits well above this; noise with the console off does not.
+#define CSYNC_PWM_MIN_MV 500
 // Per-step R/C settle before scoring digital feedback.
-#define PWM_REF_SETTLE_US 400 //20000 //400
+// Board is 10 kΩ + 1 µF (τ ≈ 10 ms). 400 µs was 0.04τ — analog node still
+// at the previous step. 20 ms ≈ 2τ so each sweep step is mostly settled.
+// Next spin: drop C to 100 nF and this can go back to ~1–2 ms.
+#define PWM_REF_SETTLE_US 20000 //400
 // CSYNC activity: count edges over this window after settle.
 #define CSYNC_ACTIVITY_WINDOW_US 3000
 // Minimum falling edges in window to count as "active" (~15 kHz H → ~45 edges/3 ms).
@@ -1527,8 +1548,9 @@ static void calibrate_csync_threshold_digital(void)
 	int32_t pwm_lo = -1;
 	int32_t pwm_hi = -1;
 	uint32_t best_edges = 0;
+	const uint16_t csync_pwm_min = mv_to_pwm_level(CSYNC_PWM_MIN_MV);
 
-	for (uint32_t lvl = pwm_min_level; lvl <= (uint32_t)pwm_wrap_target; lvl += CSYNC_CALIB_PWM_STEP) {
+	for (uint32_t lvl = csync_pwm_min; lvl <= (uint32_t)pwm_wrap_target; lvl += CSYNC_CALIB_PWM_STEP) {
 		set_pwm_ref(&csync_thresh_pwm, (uint16_t)lvl);
 		busy_wait_us(PWM_REF_SETTLE_US);
 
@@ -1557,6 +1579,9 @@ static void calibrate_csync_threshold_digital(void)
 		// Third of the way from lo→hi (same bias as former ADC mid = min + range/4).
 		uint32_t span = (uint32_t)(pwm_hi - pwm_lo);
 		chosen = clamp_pwm_level((uint32_t)pwm_lo + span / 4u);
+		if (chosen < csync_pwm_min) {
+			chosen = csync_pwm_min;
+		}
 		printf("%s: activity pwm_lo=%ld pwm_hi=%ld edges~%lu → pwm %u (~%u mV)\n",
 		       __func__, (long)pwm_lo, (long)pwm_hi, (unsigned long)best_edges,
 		       (unsigned)chosen, (unsigned)pwm_level_to_mv(chosen));
@@ -1568,9 +1593,9 @@ static void calibrate_csync_threshold_digital(void)
 	sleep_ms(20);
 }
 
-// Sample GPIO0 only during CSYNC-low back porch after wait_csync_falling_edge.
+// Sample thermometer bit0 on the back porch: falling H, then rising (skip V
+// which stays low), then a short settle while CSYNC is still high.
 // Returns true only if every porch sample is 0 (always-0) across verify_lines.
-// Any high, or too many failed edges, → false. No majority vote.
 static bool flash_bit0_always_zero_on_porch(uint verify_lines)
 {
 	uint32_t lines_ok = 0;
@@ -1586,15 +1611,21 @@ static bool flash_bit0_always_zero_on_porch(uint verify_lines)
 			continue;
 		}
 
+		// H rises after ~5 us; V stays low ~60 us — skip V.
+		if (!wait_gpio_level_us(SYNC_IN_PIN, true, BLACK_REF_H_HIGH_TIMEOUT_US)) {
+			lines_fail++;
+			continue;
+		}
+
 		busy_wait_us(BLACK_REF_PORCH_SETTLE_US);
 
-		if (gpio_get(SYNC_IN_PIN)) {
+		if (!gpio_get(SYNC_IN_PIN)) {
 			lines_fail++;
 			continue;
 		}
 
 		for (uint i = 0; i < BLACK_CALIB_SAMPLES_PER_LINE; i++) {
-			if (gpio_get(SYNC_IN_PIN)) {
+			if (!gpio_get(SYNC_IN_PIN)) {
 				lines_fail++;
 				goto next_line;
 			}
@@ -1611,10 +1642,8 @@ next_line:
 	return lines_ok >= (verify_lines * 3u) / 4u;
 }
 
-// Route one RGB channel through the SPDT analog mux so the flash-ADC
-// comparators see console video during black calib. PIO pixel capture owns
-// these pins later (sideset); CPU drive is only needed until then.
-// High = pass through (matches pio_6bpp_color_read_pixel side-set polarity).
+// One RGB channel into the flash-ADC comparators for black calib.
+// High = analog through. Green is the usual pick (mid of the three).
 static void rgb_switches_select_green_for_calib(void)
 {
 	gpio_init(SWITCH_R_PIN);
@@ -1633,11 +1662,8 @@ static void rgb_switches_select_green_for_calib(void)
 // Requires CSYNC threshold already calibrated and SYNC_IN working.
 static void calibrate_flash_adc_thresholds_digital(void)
 {
-	printf("%s: Calibrating flash-ADC black (GPIO0 always-0 on porch)...\n", __func__);
-	printf("%s: SYNC_IN gpio%d level=%d (expect toggling)\n",
-	       __func__, SYNC_IN_PIN, (int)gpio_get(SYNC_IN_PIN));
+	printf("%s: Calibrating flash-ADC black (porch always-0)...\n", __func__);
 
-	// Pass green through the analog switches; R/B off so one channel hits the comps.
 	rgb_switches_select_green_for_calib();
 	// Brief settle for switch + analog path before sampling GPIO0.
 	busy_wait_us(PWM_REF_SETTLE_US);
@@ -1651,6 +1677,17 @@ static void calibrate_flash_adc_thresholds_digital(void)
 	// Sweep lowest rung only; park upper rungs high so they do not matter during search.
 	set_pwm_ref(&flash_thresh_pwm[1], pwm_wrap_target);
 	set_pwm_ref(&flash_thresh_pwm[2], pwm_wrap_target);
+
+	// bit0 already 0 at ~0 V means no video on the comparator — not black=0.
+	set_pwm_ref(&flash_thresh_pwm[0], (uint16_t)pwm_min_level);
+	busy_wait_us(PWM_REF_SETTLE_US);
+	if (flash_bit0_always_zero_on_porch(BLACK_CALIB_COARSE_LINES)) {
+		printf("%s: bit0 stuck 0 at pwm 0 — no video on comparator, using default\n",
+		       __func__);
+		apply_flash_adc_ref_pwms_from_black_mv(BLACK_REF_CALIB_DEFAULT_MV + BLACK_REF_LIFT_MV);
+		sleep_ms(20);
+		return;
+	}
 
 	int32_t found = -1;
 
@@ -1819,6 +1856,10 @@ int main(void)
     gpio_init(LED_PIN);
     gpio_set_dir(LED_PIN, GPIO_OUT);
     gpio_put(LED_PIN, 1);
+
+    gpio_init(HPD_PIN);
+    gpio_set_dir(HPD_PIN, GPIO_IN);
+    gpio_set_pulls(HPD_PIN, false, false);
     
     
     /*gpio_init(SWITCH_DRAIN_PIN);
@@ -1896,7 +1937,7 @@ int main(void)
     generate_lut();
 
     fill_framebuffer_with_test_pattern();
-    boot_logo_init(); // DVI composites over capture FB for BOOT_LOGO_MS
+    // Logo is armed on each HDMI HPD connect (core1), not only here.
 
 	sleep_ms(10);
 

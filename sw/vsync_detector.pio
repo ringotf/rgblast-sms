@@ -1,5 +1,5 @@
-; Digital CSYNC from external comparator (threshold PWM on GPIO7 R/C).
-; Analog CSYNC is sampled on ADC1/GPIO27 only during boot calibration.;
+; Digital CSYNC from external comparator (threshold PWM on GPIO23 R/C).
+; wait gpio N is an absolute pin baked into the program — must match SYNC_IN_PIN (12).
 ; Polarity: HIGH = active video, LOW = blanking / sync tip.
 ;;
 ; After a falling edge, delay then sample:
@@ -19,7 +19,7 @@
 ; Top overscan is captured into the FB (DVI skips those lines). Saves the
 ; skiplines block (~4 instr) vs skip-without-capture.
 ;
-.define csync_gpio 25
+.define csync_gpio 12
 
 .program vsync_detector
 .wrap_target

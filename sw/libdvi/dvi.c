@@ -6,7 +6,7 @@
 #include "dvi_timing.h"
 #include "dvi_serialiser.h"
 #include "tmds_encode.h"
-
+#include "hardware/gpio.h"
 
 #include "../main.h"
 
@@ -388,6 +388,7 @@ void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_sms)(struct dvi_inst *inst, uint3
 	const uint32_t *curr_framebuffer = scanbuf1;
 
 	bool frame_tail = false;
+	uint8_t hpd_lost = 0;
 
 	const uint16_t h_pixels = inst->timing->h_active_pixels / DVI_SYMBOLS_PER_WORD;
 	const uint16_t v_lines = inst->timing->v_active_lines / inst->vertical_repeat;
@@ -477,9 +478,13 @@ void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_sms)(struct dvi_inst *inst, uint3
 		if (y == v_lines) {
 			y = 0;
 			frame_tail = false;
+			if (gpio_get(HPD_PIN)) {
+				hpd_lost = 0;
+			} else if (++hpd_lost >= 3) {
+				return;
+			}
 		}
 	}
-	__builtin_unreachable();
 }
 
 static void __dvi_func(dvi_dma_irq_handler)(struct dvi_inst *inst) {
