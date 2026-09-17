@@ -924,12 +924,11 @@ void config_pio()
     //hsync_handler_program_init(vidPIO, sm_hsync, offset_hsync_program, SYNC_IN_PIN);
     vsync_detector_program_init(vidPIO, sm_vsync, offset_vsync_program, SYNC_IN_PIN, VSYNC_DEBUG_PIN);
 
-    // vsync_detector: Y = capture line count - 1 (overscan + active, pad to %5==0).
-    // jmp x-- runs (N+1) times when X starts at N. (ISR skip preload removed.)
-    //pio_sm_put_blocking(vidPIO, sm_vsync, sms_v_lines_to_skip - 1);
-    //pio_sm_exec_wait_blocking(vidPIO, sm_vsync, pio_encode_pull(false, true));
-    //pio_sm_exec_wait_blocking(vidPIO, sm_vsync, pio_encode_mov(pio_isr, pio_osr));
-    //pio_sm_put_blocking(vidPIO, sm_vsync, sms_pixel_height - 1);
+    // vsync_detector: ISR = skip-1 (sticky), Y = active lines-1.
+    // jmp x-- runs (N+1) times when X starts at N.
+    pio_sm_put_blocking(vidPIO, sm_vsync, sms_v_lines_to_skip - 1);
+    pio_sm_exec_wait_blocking(vidPIO, sm_vsync, pio_encode_pull(false, true));
+    pio_sm_exec_wait_blocking(vidPIO, sm_vsync, pio_encode_mov(pio_isr, pio_osr));
     pio_sm_put_blocking(vidPIO, sm_vsync, scanlines_in_active_area - 1);
     pio_sm_exec_wait_blocking(vidPIO, sm_vsync, pio_encode_pull(false, true));
     pio_sm_exec_wait_blocking(vidPIO, sm_vsync, pio_encode_mov(pio_y, pio_osr));
@@ -1062,6 +1061,11 @@ static void __not_in_flash_func(frame_arm_isr)(void)
     pio_interrupt_clear(vidPIO, 1);
     // Drop any stale line start from a previous partial field.
     pio_interrupt_clear(vidPIO, 0);
+
+    // SM is on wait-1-gpio after V; stuff skip into sticky ISR before skiplines.
+    pio_sm_put(vidPIO, sm_vsync, (uint32_t)sms_v_lines_to_skip - 1u);
+    pio_sm_exec(vidPIO, sm_vsync, pio_encode_pull(false, false));
+    pio_sm_exec(vidPIO, sm_vsync, pio_encode_mov(pio_isr, pio_osr));
 
     // CDC FB dump holds the FB: skip re-arm so DMA does not overwrite mid-read.
     // DVI keeps displaying the frozen frame until hold is released.
@@ -1240,6 +1244,13 @@ bool current_ntsc = false;
 bool current_ntsc = true;
 #endif
 
+volatile uint16_t sms_v_lines_to_skip =
+#ifdef VIDEO_MODE_PAL
+    sms_v_lines_to_skip_pal;
+#else
+    sms_v_lines_to_skip_ntsc;
+#endif
+
 
 void load_config()
 {
@@ -1347,10 +1358,12 @@ void toggle_ntsc_pal_mode()
     if(current_ntsc)
     {
         gpio_put(NTSC_PAL_PIN, VDP_NTSC_MODE);
+        sms_v_lines_to_skip = sms_v_lines_to_skip_ntsc;
     }
     else
     {
         gpio_put(NTSC_PAL_PIN, VDP_PAL_MODE);
+        sms_v_lines_to_skip = sms_v_lines_to_skip_pal;
     }
 
     save_config();
@@ -1879,17 +1892,19 @@ int main(void)
     if(current_ntsc)
     {
         gpio_put(NTSC_PAL_PIN, VDP_NTSC_MODE);
+        sms_v_lines_to_skip = sms_v_lines_to_skip_ntsc;
     }
     else
     {
         gpio_put(NTSC_PAL_PIN, VDP_PAL_MODE);
+        sms_v_lines_to_skip = sms_v_lines_to_skip_pal;
     }
 
-    /*
+    
     gpio_init(PAUSE_PIN);
     gpio_set_pulls(PAUSE_PIN, true, false);
     gpio_set_dir(PAUSE_PIN, GPIO_IN);
-    */
+    
 
 	//sleep_ms(1000);
 
@@ -1966,14 +1981,10 @@ int main(void)
 
     frameReady = false;
 
-    bool pause_pressed = false;
-    bool pause_down = false;
-    bool pause_up = false;
-    bool pause_was_pressed = false;
-
+    /* 4x pause (active-low) within 3s -> toggle NTSC/PAL pin. */
+    bool pause_prev = false;
     uint8_t pause_count = 0;
-    uint32_t pause_timeout = 0;
-    uint32_t time_now = 0;
+    uint32_t pause_last_us = 0;
 
     frameReady = true;
     gpio_put(LED_PIN, frameReady);
@@ -2005,115 +2016,27 @@ int main(void)
 
         //tight_loop_contents();
 
-        
-        // pause_pressed = !gpio_get(PAUSE_PIN);
-        // //pause_pressed = !gpio_get(PAUSE_PIN) || !gpio_get(USER_BTN_PIN);
-        // //pause_pressed = !gpio_get(USER_BTN_PIN);
+        bool pause_now = !gpio_get(PAUSE_PIN);
+        if (pause_now && !pause_prev) {
+            /* New press. Restart the sequence if the last one was >3s ago. */
+            if (pause_count == 0 || (now - pause_last_us) > 3000000u) {
+                pause_count = 1;
+            } else if ((now - pause_last_us) > 80000u) {
+                /* Ignore bounces closer than 80ms. */
+                pause_count++;
+            } else {
+                pause_prev = pause_now;
+                continue; /* bounce — don't update last_us */
+            }
+            pause_last_us = now;
+            printf("pause: %u/4\n", (unsigned)pause_count);
+            if (pause_count >= 4) {
+                pause_count = 0;
+                toggle_ntsc_pal_mode();
+            }
+        }
+        pause_prev = pause_now;
 
-        // if(pause_pressed)
-        // {
-            
-        //     pause_down = !pause_was_pressed;
-        //     pause_was_pressed = true;
-
-        //     pause_up = false;
-        //     //printf("Pause Pressed?\n");
-
-        //     /*if(pause_down)
-        //     {
-        //         //frameReady = !frameReady;
-        //         //gpio_put(LED_PIN, frameReady);
-
-        //         if(pause_timeout > 0 && pause_timeout < time_now) 
-        //         {
-        //             pause_count = 0;
-        //             pause_timeout = 0;
-        //         }
-            
-        //         //pause_timeout = 0;
-                
-        //         //printf("Pause Timeout!\n");
-                
-        //         if(pause_timeout == 0 || pause_timeout > time_now)
-        //         {
-        //             pause_count++;
-
-        //             //printf("%s: Pause Down! %d \n",__func__, pause_count);
-                    
-        //             if(pause_count == 1)
-        //             {
-        //                 pause_timeout = time_now + (2 * 1000 * 1000);
-        //             } 
-                    
-        //             if(pause_count == 2)
-        //             {
-        //                 pause_count = 0;
-        //                 pause_timeout = 0;
-
-        //                 toggle_ntsc_pal_mode();
-        //                 //gpio_put(LED_PIN, current_ntsc);
-        //             }
-        //         }
-        //     }*/
-
-        // }
-        // else
-        // {
-        //     pause_up = pause_was_pressed;
-        //     pause_was_pressed = false;
-            
-        //     pause_down = false;
-
-        //     //printf("Pause Not Pressed?\n");
-
-        //     if(pause_up)
-        //     {
-
-        //         if(pause_timeout > 0 && pause_timeout < time_now) 
-        //         {
-        //             pause_count = 0;
-        //             pause_timeout = 0;
-        //         }
-        //         if(pause_timeout == 0 || pause_timeout > time_now)
-        //         {
-        //             pause_count++;
-
-        //             //printf("%s: Pause Up! %d \n",__func__, pause_count);
-                    
-        //             if(pause_count == 1)
-        //             {
-        //                 pause_timeout = time_now + (2 * 1000 * 1000);
-        //             } 
-                    
-        //             if(pause_count == 4)
-        //             {
-        //                 pause_count = 0;
-        //                 pause_timeout = 0;
-
-        //                 //commented out for testing as this seems to crash this core???
-        //                 toggle_ntsc_pal_mode();
-
-        //                 //gpio_put(LED_PIN, current_ntsc);
-        //             }
-        //         }
-        //     }
-
-        // }
-
-
-
-
-        /*else if(pause_timeout > 0 && pause_timeout < time_now)
-        {
-            pause_timeout = 0;
-            pause_count = 0;
-            
-            //printf("Pause Timeout!\n");
-        }*/
-
-        //sleep_ms(1);
-        
-        //printf("?");
     }
 
     return 0;

@@ -311,8 +311,50 @@ void set_AVI_info_frame(data_packet_t *data_packet, scan_info s, pixel_format y,
 
     data_packet->subpacket[0][1] = (int)(s) | (r == ACTIVE_FORMAT_ASPECT_RATIO_NO_DATA ? 0 : 16) | ((int)(y) << 5);
     data_packet->subpacket[0][2] = (int)(r) | ((int)(m) << 4) | ((int)(c) << 6);
-    data_packet->subpacket[0][3] = sc | ((int)(q) << 2);
+    /* PB3: ITC=1 (IT content). PB5: CN=Game (3). TVs may enable Game Mode. */
+    data_packet->subpacket[0][3] = sc | ((int)(q) << 2) | 0x80;
     data_packet->subpacket[0][4] = (int)(vic);
+    data_packet->subpacket[0][5] = (3 << 4); /* CN1:CN0 = Game */
+
+    compute_info_frame_checkSum(data_packet);
+    compute_parity(data_packet);
+}
+
+
+void set_SPD_info_frame(data_packet_t *data_packet, const char *vendor, const char *product, uint8_t sdi) {
+    /* CEA-861 SPD: PB1..8 vendor, PB9..24 product, PB25 source device info. */
+    uint8_t payload[25];
+    int i;
+
+    set_null(data_packet, sizeof(data_packet_t));
+    data_packet->header[0] = 0x83;
+    data_packet->header[1] = 1;  /* version */
+    data_packet->header[2] = 25; /* length */
+
+    set_null(payload, sizeof(payload));
+    if (vendor) {
+        for (i = 0; i < 8 && vendor[i]; ++i)
+            payload[i] = (uint8_t)vendor[i];
+    }
+    if (product) {
+        for (i = 0; i < 16 && product[i]; ++i)
+            payload[8 + i] = (uint8_t)product[i];
+    }
+    payload[24] = sdi;
+
+    /* Map PB1..PB25 into subpacket bytes after PB0 checksum slot. */
+    {
+        int n = 0;
+        for (int j = 0; j < 4; ++j) {
+            for (int k = 0; k < 7; ++k) {
+                if (j == 0 && k == 0)
+                    continue; /* checksum filled by compute_info_frame_checkSum */
+                if (n >= 25)
+                    break;
+                data_packet->subpacket[j][k] = payload[n++];
+            }
+        }
+    }
 
     compute_info_frame_checkSum(data_packet);
     compute_parity(data_packet);

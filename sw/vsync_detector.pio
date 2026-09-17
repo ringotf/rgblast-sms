@@ -13,11 +13,10 @@
 ;   (Must sit clearly above H low; a 2-instr loop was only ~6.6 us and
 ;    raced the trailing edge of H — GPIO8 field rate jittered 45-55 Hz.)
 ;
-; Preload (config_pio):
-;   Y = scanlines_in_active_area - 1
-;     (= top overscan + active height, rounded up to mult of 5 for 5×6 pack)
-; Top overscan is captured into the FB (DVI skips those lines). Saves the
-; skiplines block (~4 instr) vs skip-without-capture.
+; Preload (config_pio / frame_arm):
+;   ISR = sms_v_lines_to_skip - 1  (sticky; frame_arm reloads each V)
+;   Y   = scanlines_in_active_area - 1  (active height only, %5==0)
+; Skiplines wait H edges without irq 0. FB starts at first visible line.
 ;
 .define csync_gpio 12
 
@@ -45,8 +44,14 @@ vsyncdelaywait:
 
     wait 1 gpio csync_gpio
 
-    ; Capture train: overscan + active (all irq 0 → FB). Was skiplines then hblanks.
-    mov x y
+    ; Skip top overscan (count in ISR) then capture Y active lines.
+    mov x, isr
+skiplines:
+    wait 0 gpio csync_gpio
+    wait 1 gpio csync_gpio
+    jmp x-- skiplines
+
+    mov x, y
 hblanks:
     wait 0 gpio csync_gpio
     wait 1 gpio csync_gpio ;[3]
@@ -55,13 +60,3 @@ hblanks:
 
 
 .wrap
-
-; --- previous skip-without-capture overscan (saved FB RAM, cost 4 instr) ---
-;    mov x isr
-;skiplines:
-;    wait 0 gpio csync_gpio
-;    wait 1 gpio csync_gpio
-;    jmp x-- skiplines
-;    mov x y
-;hblanks:
-;    ...

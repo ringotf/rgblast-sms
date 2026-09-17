@@ -175,7 +175,7 @@ static void fb_dump_send_frame(void)
 	const uint32_t dump_words_per_line = (uint32_t)stride / 5u;
 	const uint32_t payload_len = (uint32_t)height * dump_words_per_line * 4u;
 
-	const uint16_t y_skip = (uint16_t)((uint32_t)sms_v_lines_to_skip + FB_DUMP_CROP_T);
+	const uint16_t y_skip = (uint16_t)FB_DUMP_CROP_T;
 	const uint32_t x_word0 = FB_DUMP_CROP_L / 5u;
 
 	if (x_word0 + dump_words_per_line > fb_words_per_line ||

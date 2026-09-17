@@ -17,26 +17,16 @@
 #define pixels_in_scanline 320 //250 //256 
 
 
-#define sms_v_lines_to_skip_pal 44 /// 45 
+#define sms_v_lines_to_skip_pal 43 /// 44 /// 45 
 #define sms_v_lines_to_skip_ntsc  16 //"ntsc" mode on a pal sms???
-
-#ifdef VIDEO_MODE_NTSC
-#define sms_v_lines_to_skip sms_v_lines_to_skip_ntsc
-#endif
-#ifdef VIDEO_MODE_PAL
-#define sms_v_lines_to_skip sms_v_lines_to_skip_pal
-#endif
-#ifdef VIDEO_MODE_PAL60
-#define sms_v_lines_to_skip sms_v_lines_to_skip_ntsc
-#endif
 
 #define sms_pixel_width 320 /// 256 //256 //256
 #define sms_pixel_height 240 /// 192 //190 //192
 
-// Capture includes top overscan (stored in FB; DVI starts at sms_v_lines_to_skip).
-// Map SM packs 5×6bpp per word ⇒ total pixels must be multiple of 5 (320 already is).
-#define sms_capture_lines_raw  (sms_v_lines_to_skip + sms_pixel_height)
-#define scanlines_in_active_area  (((sms_capture_lines_raw + 4) / 5) * 5)
+// Capture is active height only (PIO skips overscan). Pad to %5 for 5×6 pack.
+#define scanlines_in_active_area  (((sms_pixel_height + 4) / 5) * 5)
+
+extern volatile uint16_t sms_v_lines_to_skip;
 
 // Legacy core1 LUT (optional; map SM now does 3→2). Kept for reference / undo.
 extern unsigned char SIX_BIT_LUT[512];

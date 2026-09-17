@@ -60,6 +60,7 @@ struct dvi_inst {
     data_packet_t avi_info_frame;
     data_packet_t audio_clock_regeneration;
     data_packet_t audio_info_frame;
+    data_packet_t spd_info_frame;
     int audio_freq;
     int samples_per_frame;
     int samples_per_line24;
@@ -124,6 +125,8 @@ void dvi_enable_data_island(struct dvi_inst *inst);
 void dvi_update_data_island_ptr(struct dvi_scanline_dma_list *dma_list, data_island_stream_t *stream);
 void dvi_audio_sample_buffer_set(struct dvi_inst *inst, audio_sample_t *buffer, int size);
 void dvi_set_audio_freq(struct dvi_inst *inst, int audio_freq, int cts, int n);
+/* SPD vendor<=8, product<=16; sdi e.g. 0x08 = game console */
+void dvi_set_spd_info_frame(struct dvi_inst *inst, const char *vendor, const char *product, uint8_t sdi);
 bool dvi_update_data_packet_(struct dvi_inst *inst, data_packet_t *packet);
 
 inline void dvi_set_scanline(struct dvi_inst *inst, bool value) {

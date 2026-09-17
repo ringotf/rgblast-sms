@@ -83,6 +83,8 @@ void dvi_init(struct dvi_inst *inst, uint spinlock_tmds_queue, uint spinlock_col
 
     set_AVI_info_frame(&inst->avi_info_frame, UNDERSCAN, RGB, ITU601, PIC_ASPECT_RATIO_4_3, SAME_AS_PAR, FULL,
                        (inst->timing->h_active_pixels == 720) ? _720x576P50 : _640x480P60);
+    /* 0x08 = game console (CEA-861 Source Device Information). */
+    set_SPD_info_frame(&inst->spd_info_frame, "RGBlast", "RGBlast-SMS", 0x08);
 
 }
 
@@ -396,10 +398,8 @@ void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_sms)(struct dvi_inst *inst, uint3
 	const uint16_t header_scanlines = (uint16_t)((v_lines - sms_pixel_height) / 2);
 	const uint16_t pixels_border = (uint16_t)((h_pixels - output_width) / 2);
 	const uint16_t footer_lines_start = (uint16_t)(header_scanlines + sms_pixel_height);
-	// FB line 0 = first captured line (top overscan); visible SMS starts at sms_v_lines_to_skip.
-	const uint32_t y_base_offset =
-		(uint32_t)sms_pixel_x_offset_dvi +
-		(uint32_t)sms_v_lines_to_skip * (uint32_t)pixels_in_scanline;
+	// FB line 0 = first captured (visible) line; PIO already skipped overscan.
+	const uint32_t y_base_offset = (uint32_t)sms_pixel_x_offset_dvi;
 
 	while (1) {
 		if (y >= header_scanlines && y < footer_lines_start) {
@@ -649,6 +649,11 @@ void dvi_set_audio_freq(struct dvi_inst *inst, int audio_freq, int cts, int n) {
     dvi_enable_data_island(inst);
 }
 
+
+void dvi_set_spd_info_frame(struct dvi_inst *inst, const char *vendor, const char *product, uint8_t sdi) {
+    set_SPD_info_frame(&inst->spd_info_frame, vendor, product, sdi);
+}
+
 void dvi_wait_for_valid_line(struct dvi_inst *inst) {
     uint32_t *tmdsbuf = NULL;
     queue_peek_blocking_u32(&inst->q_colour_valid, &tmdsbuf);
@@ -670,7 +675,10 @@ bool __dvi_func(dvi_update_data_packet_)(struct dvi_inst *inst, data_packet_t *p
             return true;
         } else if (inst->timing_state.v_ctr == 1) {
             *packet = inst->audio_clock_regeneration;
-
+            return true;
+        } else if (inst->timing_state.v_ctr == 2) {
+            /* SPD on a spare front-porch line — does not displace AVI/audio/ACR. */
+            *packet = inst->spd_info_frame;
             return true;
         }
     }
