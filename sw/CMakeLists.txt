@@ -4,9 +4,9 @@ if(WIN32)
 else()
     set(USERHOME $ENV{HOME})
 endif()
-set(sdkVersion 2.2.0)
+set(sdkVersion 2.3.1)
 set(toolchainVersion 14_2_Rel1)
-set(picotoolVersion 2.2.0-a4)
+set(picotoolVersion 2.3.1)
 set(picoVscode ${USERHOME}/.pico-sdk/cmake/pico-vscode.cmake)
 if (EXISTS ${picoVscode})
     include(${picoVscode})
@@ -242,7 +242,7 @@ foreach(_t ${project_name_ntsc} ${project_name_pal} ${project_name_pal60})
   # Own tusb_config.h + CDC (+ Reset) descriptors; disable pico_stdio_usb defaults.
   # Background tud_task + without-DTR: Windows serial monitors often skip DTR.
   # Reset vendor IF + 1200-baud BOOTSEL: picotool can reboot a running app
-  # (reset_interface.c from pico_stdio_usb; descriptor ITF 2 must match).
+  # (pico_usb_reset; descriptor ITF 2 must match MS OS 2.0).
   target_compile_definitions(${_t} PRIVATE
     PNGLE_NO_GAMMA_CORRECTION=1
     PICO_FLASH_ASSUME_CORE1_SAFE=1
@@ -254,6 +254,8 @@ foreach(_t ${project_name_ntsc} ${project_name_pal} ${project_name_pal60})
     PICO_STDIO_USB_RESET_INTERFACE_SUPPORT_RESET_TO_BOOTSEL=1
     PICO_STDIO_USB_RESET_INTERFACE_SUPPORT_RESET_TO_FLASH_BOOT=1
     PICO_STDIO_USB_RESET_INTERFACE_SUPPORT_MS_OS_20_DESCRIPTOR=1
+    # SDK 2.3.1+: required when using custom descriptors + MS OS 2.0.
+    PICO_USB_RESET_MS_OS_20_DESCRIPTOR_ITF=2
     # reset_interface.c does not include stdio_usb.h for these defaults:
     PICO_STDIO_USB_RESET_MAGIC_BAUD_RATE=1200
     PICO_STDIO_USB_RESET_BOOTSEL_INTERFACE_DISABLE_MASK=0u

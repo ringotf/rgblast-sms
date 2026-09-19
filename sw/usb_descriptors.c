@@ -7,6 +7,7 @@
 #include "tusb.h"
 #include "pico/unique_id.h"
 #include "pico/usb_reset_interface.h"
+#include "pico/usb_reset_config.h"
 #include "usb_mode.h"
 
 #ifndef USBD_VID
@@ -98,6 +99,8 @@ _Static_assert(ITF_NUM_RPI_RESET == 2,
 	"Reset interface must be #2 for pico_stdio_usb MS OS 2.0 descriptor");
 _Static_assert(ITF_NUM_MSC_RPI_RESET == 2,
 	"MSC-mode reset interface must be #2 for picotool");
+_Static_assert(ITF_NUM_RPI_RESET == PICO_USB_RESET_MS_OS_20_DESCRIPTOR_ITF,
+	"PICO_USB_RESET_MS_OS_20_DESCRIPTOR_ITF must match reset interface #");
 _Static_assert(sizeof(desc_configuration_msc) == CONFIG_TOTAL_LEN_MSC,
 	"USB MSC config descriptor length mismatch");
 
