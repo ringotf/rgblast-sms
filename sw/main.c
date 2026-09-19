@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include <stdlib.h>
+#include <malloc.h>
 #include "pico/stdlib.h"
 #include "pico/multicore.h"
 #include "pico/time.h"
@@ -29,7 +30,9 @@
 
 #include "main.h"
 #include "tusb.h"
-#include "fb_dump.h"
+#include "usb_mode.h"
+#include "flash_fat.h"
+#include "boot_logo.h"
 
 /*
 #include "pico/mutex.h"
@@ -317,80 +320,6 @@ static const uint32_t audio_buffer_addr = (uint32_t)audio_buffer;
 
 
 
-__attribute__((aligned(0x8)))
- unsigned char TWO_BIT_LUT[8] = {
-    0b00,
-    0b01,
-    0b10,
-    0b10,
-    0b11,
-    0b11,
-    0b11,
-    0b11
-};
-
-__attribute__((aligned(0x8)))
- unsigned char TWO_BIT_LUT_INVERTED[8] = {
-
-    0b11,
-    0b10,
-    0b01,
-    0b01,
-    0b00,
-    0b00,
-    0b00,
-    0b00
-
-};
-
-__attribute__((aligned(0x8)))
- unsigned char ONE_BIT_LUT[8] = {
-    0b00,
-    0b10,
-    0b10,
-    0b11,
-};
-
-// No longer needs 512-byte align (was high bits of DMA LUT address).
-unsigned char SIX_BIT_LUT[512];
-
-
-void generate_lut()
-{
-    printf("%s: Generating Lut...\n", __func__);
-
-    for(uint16_t r = 0; r < 8; r++)
-    { 
-        for(uint16_t g = 0; g < 8; g++)
-        {
-            for(uint16_t b = 0; b < 8; b++)
-            {
-
-                uint16_t r_value = TWO_BIT_LUT[r];
-                uint16_t g_value = TWO_BIT_LUT[g];
-                uint16_t b_value = TWO_BIT_LUT[b];
-
-                //uint16_t r_value = TWO_BIT_LUT_INVERTED[r];
-                //uint16_t g_value = TWO_BIT_LUT_INVERTED[g];
-                //uint16_t b_value = TWO_BIT_LUT_INVERTED[b];
-
-                
-                uint16_t lut_value = (r_value << 4) | (g_value << 2) | (b_value);
-
-                uint16_t lut_index = (r * 64) + (g * 8) + b;
-                SIX_BIT_LUT[lut_index] = lut_value;
-
-                
-                //printf("R: %d G: %d B: %d Index: %04X %012b, Value: %04X %06b\n", r, g, b, lut_index, lut_index, lut_value, lut_value);
-
-            }
-        }
-    }
-
-}
-
-
-
 //
 //draws a pattern of colour bars vertically with varying intensity horizontally
 //fills the frame buffer which is larger than the lcd, appears clipped in the output is normal
@@ -398,7 +327,7 @@ void generate_lut()
 void fill_framebuffer_with_test_pattern() {
 	uint16_t test_divs = pixels_in_scanline / 8;	
 	uint16_t row_size = scanlines_in_active_area / 3;
-	// Display level 0..3 as 2-bit channel values (same as TWO_BIT_LUT output).
+	// Display level 0..3 as 2-bit channel values.
 	static const uint8_t level_to_2bit[4] = { 0, 1, 2, 3 };
 
 	for(uint32_t y = 0; y < scanlines_in_active_area; y++) {
@@ -1067,12 +996,6 @@ static void __not_in_flash_func(frame_arm_isr)(void)
     pio_sm_exec(vidPIO, sm_vsync, pio_encode_pull(false, false));
     pio_sm_exec(vidPIO, sm_vsync, pio_encode_mov(pio_isr, pio_osr));
 
-    // CDC FB dump holds the FB: skip re-arm so DMA does not overwrite mid-read.
-    // DVI keeps displaying the frozen frame until hold is released.
-    if (fb_hold) {
-        return;
-    }
-
     // Stop sample traffic while FIFOs / shift state are reset.
     pio_sm_set_enabled(vidPIO, sm_read, false);
     pio_sm_set_enabled(mapPIO, sm_map, false);
@@ -1416,8 +1339,8 @@ static pwm_ref_t csync_thresh_pwm;
 #define CSYNC_ACTIVITY_WINDOW_US 3000
 // Minimum falling edges in window to count as "active" (~15 kHz H → ~45 edges/3 ms).
 #define CSYNC_ACTIVITY_MIN_EDGES 20
-// Coarse PWM sweep step (wrap 1024).
-#define CSYNC_CALIB_PWM_STEP 16
+// CSYNC PWM sweep step (wrap 1024). 32 counts ≈ 103 mV (8 is ~26 mV).
+#define CSYNC_CALIB_PWM_STEP 32
 // Black: verify always-0 over this many H porches (~1–2 frames @ ~312 lines).
 #define BLACK_CALIB_VERIFY_LINES 400
 // Coarse sweep uses fewer lines for speed; fine uses full verify.
@@ -1426,6 +1349,14 @@ static pwm_ref_t csync_thresh_pwm;
 // Coarse then fine sweep of lowest flash rung.
 #define BLACK_CALIB_PWM_STEP_COARSE 8
 #define BLACK_CALIB_PWM_STEP_FINE 1
+// 1 = binary search from wrap/2 ≈ 1.65 V (8 bisections → ~13 mV).
+// 0 = original low→high coarse (step 8) then 1-count fine.
+#ifndef BLACK_CALIB_BINSEARCH
+#define BLACK_CALIB_BINSEARCH 1
+#endif
+#if BLACK_CALIB_BINSEARCH
+#define BLACK_CALIB_BINSEARCH_ITERS 8
+#endif
 
 static uint16_t clamp_pwm_level(uint32_t level)
 {
@@ -1464,6 +1395,25 @@ static void set_pwm_ref(pwm_ref_t *ref, uint16_t level)
 	ref->level = level;
 	pwm_set_chan_level(ref->slice, ref->chan, level);
 }
+
+#if BLACK_CALIB_BINSEARCH
+// R/C leftover after t is ΔV * e^{-t/τ}, τ ≈ 10 ms (10 kΩ + 1 µF).
+// Binary jumps are large; 2τ is only enough for the old ~26 mV coarse step.
+static uint32_t black_calib_settle_us(uint16_t from_level, uint16_t to_level)
+{
+	uint32_t d = (from_level > to_level) ? (from_level - to_level) : (to_level - from_level);
+	if (d == 0) {
+		return 0;
+	}
+	if (d >= 256) {
+		return 60000; // ~6τ, half-scale and up
+	}
+	if (d >= 64) {
+		return 40000; // ~4τ
+	}
+	return PWM_REF_SETTLE_US;
+}
+#endif
 
 // Three flash-ADC thresholds from console black (mV), fixed 200 mV steps / 0.7 V p-p.
 // thresh[k] = black_mv + (k+1)*FLASH_ADC_STEP_MV
@@ -1670,9 +1620,10 @@ static void rgb_switches_select_green_for_calib(void)
 	gpio_put(SWITCH_B_PIN, 0);
 }
 
-// Digital black search: sweep lowest flash rung PWM until porch GPIO0 is always 0
+// Digital black search: find lowest flash rung PWM where porch GPIO0 is always 0
 // over ~1–2 frames. Apply fixed 200 mV steps + margin into 0.7 V p-p envelope.
 // Requires CSYNC threshold already calibrated and SYNC_IN working.
+// BLACK_CALIB_BINSEARCH: 1 = bisect from 1.65 V; 0 = coarse/fine sweep from 0.
 static void calibrate_flash_adc_thresholds_digital(void)
 {
 	printf("%s: Calibrating flash-ADC black (porch always-0)...\n", __func__);
@@ -1704,6 +1655,39 @@ static void calibrate_flash_adc_thresholds_digital(void)
 
 	int32_t found = -1;
 
+#if BLACK_CALIB_BINSEARCH
+	// Inclusive PWM window. First mid is wrap/2 → 1.65 V.
+	uint32_t lo = (uint32_t)pwm_min_level;
+	uint32_t hi = (uint32_t)pwm_wrap_target;
+	uint16_t prev_lvl = (uint16_t)pwm_min_level;
+
+	for (uint iter = 0; iter < BLACK_CALIB_BINSEARCH_ITERS && lo < hi; iter++) {
+		uint32_t mid = lo + (hi - lo) / 2u;
+		uint16_t mid_lvl = (uint16_t)mid;
+		uint32_t settle_us = black_calib_settle_us(prev_lvl, mid_lvl);
+
+		set_pwm_ref(&flash_thresh_pwm[0], mid_lvl);
+		if (settle_us) {
+			busy_wait_us(settle_us);
+		}
+		prev_lvl = mid_lvl;
+
+		bool always0 = flash_bit0_always_zero_on_porch(BLACK_CALIB_VERIFY_LINES);
+		printf("%s: bin[%u] pwm %u (~%u mV) settle %u us always0=%u  lo=%u hi=%u\n",
+		       __func__, iter, (unsigned)mid,
+		       (unsigned)pwm_level_to_mv(mid_lvl), (unsigned)settle_us,
+		       always0 ? 1u : 0u, (unsigned)lo, (unsigned)hi);
+
+		if (always0) {
+			// Threshold is at or above black — drop halfway.
+			hi = mid;
+			found = (int32_t)mid;
+		} else {
+			// Still seeing porch highs — climb halfway.
+			lo = mid + 1u;
+		}
+	}
+#else
 	// Coarse sweep low → high: first level where porch GPIO0 is always 0.
 	for (uint32_t lvl = pwm_min_level; lvl <= (uint32_t)pwm_wrap_target; lvl += BLACK_CALIB_PWM_STEP_COARSE) {
 		set_pwm_ref(&flash_thresh_pwm[0], (uint16_t)lvl);
@@ -1717,6 +1701,26 @@ static void calibrate_flash_adc_thresholds_digital(void)
 		}
 	}
 
+	if (found >= 0) {
+		// Fine search: step back one coarse step; full 1–2 frame always-0 verify.
+		uint32_t fine_start = (found > (int32_t)BLACK_CALIB_PWM_STEP_COARSE)
+		                      ? (uint32_t)found - BLACK_CALIB_PWM_STEP_COARSE
+		                      : (uint32_t)pwm_min_level;
+		int32_t fine_found = found;
+
+		for (uint32_t lvl = fine_start; lvl <= (uint32_t)found; lvl += BLACK_CALIB_PWM_STEP_FINE) {
+			set_pwm_ref(&flash_thresh_pwm[0], (uint16_t)lvl);
+			busy_wait_us(PWM_REF_SETTLE_US);
+
+			if (flash_bit0_always_zero_on_porch(BLACK_CALIB_VERIFY_LINES)) {
+				fine_found = (int32_t)lvl;
+				break;
+			}
+		}
+		found = fine_found;
+	}
+#endif
+
 	if (found < 0) {
 		printf("%s: never always-0 (noisy/hardware?) — default black %u mV\n",
 		       __func__, (unsigned)BLACK_REF_CALIB_DEFAULT_MV);
@@ -1725,26 +1729,10 @@ static void calibrate_flash_adc_thresholds_digital(void)
 		return;
 	}
 
-	// Fine search: step back one coarse step; full 1–2 frame always-0 verify.
-	uint32_t fine_start = (found > (int32_t)BLACK_CALIB_PWM_STEP_COARSE)
-	                      ? (uint32_t)found - BLACK_CALIB_PWM_STEP_COARSE
-	                      : (uint32_t)pwm_min_level;
-	int32_t fine_found = found;
-
-	for (uint32_t lvl = fine_start; lvl <= (uint32_t)found; lvl += BLACK_CALIB_PWM_STEP_FINE) {
-		set_pwm_ref(&flash_thresh_pwm[0], (uint16_t)lvl);
-		busy_wait_us(PWM_REF_SETTLE_US);
-
-		if (flash_bit0_always_zero_on_porch(BLACK_CALIB_VERIFY_LINES)) {
-			fine_found = (int32_t)lvl;
-			break;
-		}
-	}
-
-	// fine_found = lowest first-rung PWM that keeps porch always-0 (just above black).
+	// found = lowest first-rung PWM that keeps porch always-0 (just above black).
 	// apply_flash: thresh[k] = black_mv + (k+1)*STEP
 	// → thresh[0] = transition_mv + BLACK_REF_LIFT_MV  (lift compensates PWM R/C drop).
-	uint32_t transition_mv = pwm_level_to_mv((uint16_t)fine_found);
+	uint32_t transition_mv = pwm_level_to_mv((uint16_t)found);
 	uint32_t first_rung_mv = transition_mv + BLACK_REF_LIFT_MV;
 	uint32_t black_mv;
 	if (first_rung_mv > FLASH_ADC_STEP_MV) {
@@ -1753,8 +1741,8 @@ static void calibrate_flash_adc_thresholds_digital(void)
 		black_mv = 0;
 	}
 
-	printf("%s: fine always-0 pwm %ld (~%u mV); first_rung=%u mV lift=%u → black_mv=%u\n",
-	       __func__, (long)fine_found, (unsigned)transition_mv,
+	printf("%s: always-0 pwm %ld (~%u mV); first_rung=%u mV lift=%u → black_mv=%u\n",
+	       __func__, (long)found, (unsigned)transition_mv,
 	       (unsigned)first_rung_mv, (unsigned)BLACK_REF_LIFT_MV, (unsigned)black_mv);
 
 	apply_flash_adc_ref_pwms_from_black_mv(black_mv);
@@ -1821,6 +1809,9 @@ void config_ref_pwms(uint32_t csync_mid_mv, uint32_t black_mv)
 
 int main(void)
 {
+	gpio_init(LED_PIN);
+	gpio_set_dir(LED_PIN, GPIO_OUT);
+	gpio_put(LED_PIN, 1);
     
 	vreg_set_voltage(VREG_VSEL);
 	sleep_ms(10);
@@ -1835,30 +1826,54 @@ int main(void)
 
 	sleep_ms(100);
 
-	//stdio_init_all();
-	// Own TinyUSB stack (CDC only). stdio_usb expects tusb already inited when
-	// LIB_TINYUSB_DEVICE / custom descriptors are in play.
-	tusb_init();
-	stdio_usb_init();
-	fb_dump_init();
+	// Hold pause at power-up → MSC storage (CDC + picotool reset + drive).
+	// Otherwise normal HDMI / CDC path (USB cable alone must not block DVI).
+	(void)flash_fat_detect_size();
+	gpio_init(PAUSE_PIN);
+	gpio_set_dir(PAUSE_PIN, GPIO_IN);
+	gpio_set_pulls(PAUSE_PIN, true, false);
+	sleep_ms(5);
+	usb_msc_boot_prepare(!gpio_get(PAUSE_PIN));
 
-	// Give host time to enumerate while background (or manual) tud_task runs.
-	for (int i = 0; i < 100; i++) {
-		tud_task();
-		sleep_ms(10);
+	tusb_init();
+
+	//stdio_init_all();
+	// Own TinyUSB stack (CDC + Reset). tusb already inited above.
+	stdio_usb_init();
+
+
+	if (g_usb_msc_mode) 
+	{
+		// Give host time to enumerate while background (or manual) tud_task runs.
+		for (int i = 0; i < 50; i++) {
+			tud_task();
+			sleep_ms(10);
+		}
+
+		printf("------------\n");
+		printf("RGBlast SMS\n");
+		printf("Flash: %lu bytes, FatFS @ 0x%X (%lu sectors)\n",
+			(unsigned long)flash_fat_detect_size(),
+			(unsigned)flash_fat_base_offset(),
+			(unsigned long)flash_fat_sector_count());
+		printf("------------\n");
+		//fflush(stdout);
+
+		flash_fat_ensure_formatted();
+
+		uint32_t led_next = time_us_32() + 250000u;
+		bool led_on = true;
+		while (1) {
+			tud_task();
+			uint32_t now = time_us_32();
+			if ((int32_t)(now - led_next) >= 0) {
+				led_on = !led_on;
+				gpio_put(LED_PIN, led_on);
+				led_next = now + 250000u;
+			}
+		}
 	}
 
-	printf("------------\n");
-	printf("RGBlast SMS\n");
-	printf("CDC FB dump: newline/F = one RGB222 crop "
-		"(%u-%u)x(%u-%u) of %dx%d\n",
-		(unsigned)FB_DUMP_CROP_L, (unsigned)(sms_pixel_width - FB_DUMP_CROP_R),
-		(unsigned)FB_DUMP_CROP_T, (unsigned)(sms_pixel_height - FB_DUMP_CROP_B),
-		sms_pixel_width, sms_pixel_height);
-	printf("USB reset IF: picotool reboot -f  (close serial apps first)\n");
-	printf("Python: tools/sms_viewer.py COMx\n");
-	printf("------------\n");
-	fflush(stdout);
     
     //sleep_ms(1000);
 
@@ -1866,9 +1881,6 @@ int main(void)
 
 	sleep_ms(10);
 
-    gpio_init(LED_PIN);
-    gpio_set_dir(LED_PIN, GPIO_OUT);
-    gpio_put(LED_PIN, 1);
 
     gpio_init(HPD_PIN);
     gpio_set_dir(HPD_PIN, GPIO_IN);
@@ -1915,6 +1927,9 @@ int main(void)
     //gpio_init(CSYNC_ANALOG_PIN);
     //gpio_set_pulls(CSYNC_ANALOG_PIN, false, true);
 
+	
+	gpio_put(LED_PIN, 0);
+
     printf("%s: Configuring Digital CSYNC input...\n", __func__);
     gpio_init(SYNC_IN_PIN);
     gpio_set_dir(SYNC_IN_PIN, GPIO_IN);
@@ -1924,7 +1939,12 @@ int main(void)
     config_ref_pwms(CSYNC_CALIB_DEFAULT_MV, BLACK_REF_CALIB_DEFAULT_MV + BLACK_REF_LIFT_MV);
 
     calibrate_csync_threshold_digital();
-    calibrate_flash_adc_thresholds_digital();
+	
+	gpio_put(LED_PIN, 1);
+    
+	calibrate_flash_adc_thresholds_digital();
+
+	gpio_put(LED_PIN, 0);
 
 /*    
     gpio_init(RED_ADC_IN_PIN);
@@ -1949,8 +1969,6 @@ int main(void)
 
 	sleep_ms(10);
 
-    generate_lut();
-
     fill_framebuffer_with_test_pattern();
     // Logo is armed on each HDMI HPD connect (core1), not only here.
 
@@ -1966,6 +1984,28 @@ int main(void)
 
 	sleep_ms(10);
 
+	// Decode logo.png from FatFS (RO) every boot; stage in IMAGE_DATA scratch,
+	// then program firmware-reserve logo slot (FLASH_LOGO_OFFSET) for XIP composite.
+	// Must run before DMA/PIO so capture does not write IMAGE_DATA during decode.
+	printf("boot logo: mounting FatFS...\n");
+	fflush(stdout);
+	if (flash_fat_mount(false)) {
+		printf("boot logo: mount ok, trying logo.png\n");
+		fflush(stdout);
+		if (boot_logo_try_load_png(IMAGE_DATA, IMAGE_SIZE_BYTES)) {
+			printf("boot logo: custom logo.png loaded\n");
+		} else {
+			printf("boot logo: no valid logo.png — PETSCII badge\n");
+		}
+		flash_fat_unmount();
+	} else {
+		printf("boot logo: FatFS mount failed — PETSCII badge\n");
+	}
+	fflush(stdout);
+
+	// Decode scratch clobbers IMAGE_DATA — restore test pattern before DMA.
+	fill_framebuffer_with_test_pattern();
+
     // DMA arms on first accepted V (frame_arm_isr); logo is a DVI overlay.
     dma_start();
     pio_start();
@@ -1976,6 +2016,12 @@ int main(void)
 
 	sleep_ms(10);
     
+	{
+		struct mallinfo mi = mallinfo();
+		printf("heap before core1: fordblks=%u uordblks=%u\n",
+			(unsigned)mi.fordblks, (unsigned)mi.uordblks);
+		fflush(stdout);
+	}
 	multicore_reset_core1();
 	multicore_launch_core1(core1_main);
 
@@ -1994,24 +2040,15 @@ int main(void)
     //added this else the led doesnt blink when not checking the pause pin????
     //toggle_ntsc_pal_mode();
 
-    uint32_t usb_hb_us = time_us_32() + 2000u * 1000u;
-
     while (1) {
         // Flash-ADC / CSYNC thresholds stay at boot digital calib (audio owns ADC after).
-        // CDC packed-FB dump (core0). tud_task also runs from stdio USB background IRQ.
-        fb_dump_task();
+        // tud_task also runs from stdio USB background IRQ.
 
         uint32_t now = time_us_32();
         if ((int32_t)(now - led_next_us) >= 0) {
             frameReady = !frameReady;
             gpio_put(LED_PIN, frameReady);
             led_next_us = now + led_blink_us;
-        }
-        if ((int32_t)(now - usb_hb_us) >= 0) {
-            usb_hb_us = now + 2000u * 1000u;
-            printf("alive mounted=%d ready=%d cdc_dtr=%d\n",
-                (int)tud_mounted(), (int)tud_ready(),
-                (int)tud_cdc_connected());
         }
 
         //tight_loop_contents();

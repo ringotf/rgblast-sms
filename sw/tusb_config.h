@@ -1,5 +1,5 @@
 /*
- * TinyUSB device config for RGBlast SMS: CDC only (stdio + packed FB dump).
+ * TinyUSB device config for RGBlast SMS: CDC + MSC (MSC used in storage boot mode).
  */
 #pragma once
 
@@ -58,9 +58,9 @@ extern "C" {
 #define CFG_TUD_ENDPOINT0_SIZE  64
 #endif
 
-// Classes — CDC only (packed FB dump + printf)
+// Classes — CDC always; MSC enabled (callbacks no-op unless MSC mode descriptors expose it)
 #define CFG_TUD_CDC             1
-#define CFG_TUD_MSC             0
+#define CFG_TUD_MSC             1
 #define CFG_TUD_HID             0
 #define CFG_TUD_MIDI            0
 #define CFG_TUD_VENDOR          0
@@ -68,10 +68,12 @@ extern "C" {
 #define CFG_TUD_VIDEO           0
 #define CFG_TUD_VIDEO_STREAMING 0
 
-// Larger TX helps drain ~60KB frame dumps without thrashing.
+// CDC for serial logs only (FB dump removed).
 #define CFG_TUD_CDC_RX_BUFSIZE  64
-#define CFG_TUD_CDC_TX_BUFSIZE  2048
+#define CFG_TUD_CDC_TX_BUFSIZE  512
 #define CFG_TUD_CDC_EP_BUFSIZE  64
+
+#define CFG_TUD_MSC_EP_BUFSIZE  512
 
 #ifdef __cplusplus
 }

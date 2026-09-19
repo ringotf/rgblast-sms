@@ -1,0 +1,41 @@
+#pragma once
+
+#include <stdint.h>
+#include <stdbool.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Low flash reserved for firmware (+ config sector). FatFS starts here.
+uint32_t flash_fat_firmware_reserve(void);
+
+// Runtime flash size via JEDEC RDID (0x9F). Fallback 2 MiB.
+uint32_t flash_fat_detect_size(void);
+
+// Absolute flash offset of LBA 0 (erase-aligned, == firmware reserve).
+uint32_t flash_fat_base_offset(void);
+
+// Number of 512-byte sectors in the FatFS region.
+uint32_t flash_fat_sector_count(void);
+
+// diskio glue (pdrv ignored; single volume).
+int flash_fat_disk_init(void);
+int flash_fat_disk_status(void);
+int flash_fat_read(uint32_t lba, uint8_t *buf, uint32_t count);
+int flash_fat_write(uint32_t lba, const uint8_t *buf, uint32_t count);
+
+// Mount FatFS. writable=false → disk reports write-protect.
+bool flash_fat_mount(bool writable);
+void flash_fat_unmount(void);
+
+// If mount fails, f_mkfs then remount writable (for MSC / first use).
+bool flash_fat_ensure_formatted(void);
+
+// RO / RW gate used by disk_write.
+void flash_fat_set_writable(bool writable);
+bool flash_fat_is_writable(void);
+
+#ifdef __cplusplus
+}
+#endif

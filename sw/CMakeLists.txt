@@ -50,12 +50,78 @@ pico_sdk_init()
 
 # Add executable. Default name is the project name, version 0.1
 
+# Firmware must stay under 1 MiB (0x100000): FatFS owns the rest of flash.
+# Config lives in the last 4 KiB of that reserve (FLASH_CONFIG_OFFSET).
 set(COMMON_SOURCES 
     main.c
     boot_logo.c
     usb_descriptors.c
-    fb_dump.c
+    usb_mode.c
+    flash_fat.c
+    diskio.c
+    msc_disk.c
+    third_party/fatfs/ff.c
+    third_party/fatfs/ffunicode.c
 )
+
+# pngle/miniz stay in flash (XIP): the app is copy_to_ram for DVI timing, but
+# the PNG decoder only runs at boot and must not consume SRAM .text. Built as
+# an OBJECT lib with -fno-function/data-sections (override SDK), then objcopy
+# renames .text→.flashtext and .rodata→.flashdata.pngle (see memmap_copy_to_ram.ld).
+set(PNGLE_XIP_SOURCES
+    ${CMAKE_CURRENT_LIST_DIR}/third_party/pngle/pngle.c
+    ${CMAKE_CURRENT_LIST_DIR}/third_party/pngle/miniz.c
+)
+add_library(pngle_xip OBJECT ${PNGLE_XIP_SOURCES})
+target_include_directories(pngle_xip PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}/third_party/pngle
+    ${CMAKE_CURRENT_LIST_DIR}
+)
+target_compile_definitions(pngle_xip PRIVATE PNGLE_NO_GAMMA_CORRECTION=1)
+# Override pico-sdk INTERFACE -ffunction-sections/-fdata-sections so each TU
+# has a single .text/.rodata that objcopy can rename cleanly.
+target_compile_options(pngle_xip PRIVATE
+    -fno-function-sections
+    -fno-data-sections
+)
+# Remap pngle.c calloc/free to boot_logo bump arena (not miniz.c).
+# Use COMPILE_FLAGS (single string) — Windows/CMake eats semicolons in list forms.
+# Pull RP2040 compile flags / defs from the SDK without linking into the apps.
+target_link_libraries(pngle_xip PRIVATE pico_stdlib)
+
+if(NOT CMAKE_OBJCOPY)
+    set(CMAKE_OBJCOPY arm-none-eabi-objcopy)
+endif()
+
+set(PNGLE_XIP_OUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/pngle_xip_flash)
+set(PNGLE_XIP_FLASH_OBJECTS
+    ${PNGLE_XIP_OUT_DIR}/pngle.o
+    ${PNGLE_XIP_OUT_DIR}/miniz.o
+)
+# Use | not ; — Windows/CMake eats semicolons in -DOBJECTS=a;b so miniz.o never appeared.
+file(GENERATE
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/pngle_xip_objects.txt
+    CONTENT "$<JOIN:$<TARGET_OBJECTS:pngle_xip>,\n>\n"
+)
+add_custom_command(
+    OUTPUT ${PNGLE_XIP_FLASH_OBJECTS} ${PNGLE_XIP_OUT_DIR}/stamp
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${PNGLE_XIP_OUT_DIR}
+    COMMAND ${CMAKE_COMMAND}
+        "-DOBJCOPY=${CMAKE_OBJCOPY}"
+        "-DOUT_DIR=${PNGLE_XIP_OUT_DIR}"
+        "-DOBJECTS_FILE=${CMAKE_CURRENT_BINARY_DIR}/pngle_xip_objects.txt"
+        -P ${CMAKE_CURRENT_LIST_DIR}/cmake/rename_to_flashtext.cmake
+    DEPENDS
+        pngle_xip
+        $<TARGET_OBJECTS:pngle_xip>
+        ${CMAKE_CURRENT_BINARY_DIR}/pngle_xip_objects.txt
+        ${CMAKE_CURRENT_LIST_DIR}/cmake/rename_to_flashtext.cmake
+        ${PNGLE_XIP_SOURCES}
+    COMMAND_EXPAND_LISTS
+    VERBATIM
+    COMMENT "Renaming pngle/miniz sections to .flashtext/.flashdata.pngle"
+)
+add_custom_target(pngle_xip_flash DEPENDS ${PNGLE_XIP_FLASH_OBJECTS} pngle_xip)
     
 set(COMMON_LIBRARIES
         hardware_adc
@@ -113,6 +179,8 @@ foreach(_t ${project_name_ntsc} ${project_name_pal} ${project_name_pal60})
   target_include_directories(${_t} PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/..
+    ${CMAKE_CURRENT_LIST_DIR}/third_party/fatfs
+    ${CMAKE_CURRENT_LIST_DIR}/third_party/pngle
   )
 endforeach()
 
@@ -164,6 +232,8 @@ target_compile_definitions(${project_name_pal60} PRIVATE VIDEO_MODE_PAL60=1)
 
 
 foreach(_t ${project_name_ntsc} ${project_name_pal} ${project_name_pal60})
+  add_dependencies(${_t} pngle_xip_flash)
+  target_sources(${_t} PRIVATE ${PNGLE_XIP_FLASH_OBJECTS})
   target_link_libraries(${_t} ${COMMON_LIBRARIES} )
   pico_add_extra_outputs(${_t})
   pico_enable_stdio_usb(${_t} 1)
@@ -174,6 +244,7 @@ foreach(_t ${project_name_ntsc} ${project_name_pal} ${project_name_pal60})
   # Reset vendor IF + 1200-baud BOOTSEL: picotool can reboot a running app
   # (reset_interface.c from pico_stdio_usb; descriptor ITF 2 must match).
   target_compile_definitions(${_t} PRIVATE
+    PNGLE_NO_GAMMA_CORRECTION=1
     PICO_FLASH_ASSUME_CORE1_SAFE=1
     PICO_STDIO_USB_USE_DEFAULT_DESCRIPTORS=0
     PICO_STDIO_USB_ENABLE_IRQ_BACKGROUND_TASK=1

@@ -1,4 +1,4 @@
-; Thermometer 3-bit → 2-bit map (matches TWO_BIT_LUT exactly).
+; Thermometer 3-bit → 2-bit map (legacy 3→2 thermometer map).
 ; Channel-blind: one FIFO word = one 3-bit thermo (capture autopush@3 via DMA).
 ; Accumulates 2-bit results; autopush @30 → 5×6bpp pixels per word.
 ;

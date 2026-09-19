@@ -28,9 +28,6 @@
 
 extern volatile uint16_t sms_v_lines_to_skip;
 
-// Legacy core1 LUT (optional; map SM now does 3→2). Kept for reference / undo.
-extern unsigned char SIX_BIT_LUT[512];
-
 // Boot splash: transparent logo plane composited in DVI (not in capture FB).
 #include "boot_logo.h"
 
@@ -73,7 +70,13 @@ typedef struct {
 
 //extern const uint8_t __flash_config_start[];
 
-#define FLASH_CONFIG_OFFSET (1024 * 1024)
+// Flash map inside the 1 MiB firmware reserve (FatFS starts at 0x100000, untouched):
+//   UF2/firmware image must stay below FLASH_LOGO_OFFSET.
+//   [FLASH_LOGO_OFFSET, FLASH_CONFIG_OFFSET)  boot logo slot (hdr + up to 128×128)
+//   [FLASH_CONFIG_OFFSET, 0x100000)           config sector
+#define FLASH_LOGO_OFFSET   0xFA000u
+#define FLASH_CONFIG_OFFSET (0x100000u - 4096u) /* 0xFF000 */
+#define FLASH_LOGO_SIZE     (FLASH_CONFIG_OFFSET - FLASH_LOGO_OFFSET) /* 20 KiB */
 
 //#define FLASH_CONFIG_OFFSET ((uint32_t)__flash_config_start - XIP_BASE)
 #define CONFIG_IDENTIFIER 0x52474253 //ASCII "RGBS"
