@@ -626,6 +626,7 @@ void core1_main()
 	config_audio();
 
 	dvi0.vertical_repeat = DVI_VERTICAL_REPEAT_SMS;
+	dvi_set_scanline(&dvi0, current_config.scanlines != 0);
 	dvi_register_irqs_this_core(&dvi0, DVI_DMA_IRQ);
 
 	while (true) {
@@ -1146,7 +1147,8 @@ bool save_config()
 
     if(rc == PICO_OK)
     {
-        printf("%s: Config Saved:\n ntsc_pal_toggle: %s\n", __func__, cfg->ntsc_pal_toggle);
+        printf("%s: Config Saved:\n ntsc_pal_toggle: %lu scanlines: %lu\n",
+            __func__, (unsigned long)cfg->ntsc_pal_toggle, (unsigned long)cfg->scanlines);
     }
     else 
     {  
@@ -1180,26 +1182,45 @@ void load_config()
     //printf("%s: Loading Config...\n", __func__);
     memcpy(&current_config, (const void*)(XIP_BASE + FLASH_CONFIG_OFFSET), sizeof(Config));
 
-    if(current_config.identifier != CONFIG_IDENTIFIER
-        || current_config.version != CONFIG_VERSION)
-    {
+    if (current_config.identifier != CONFIG_IDENTIFIER) {
         printf("%s: Old or invalid config detected - resetting\n", __func__);
         memset(&current_config, 0, sizeof(Config));
 
         current_config.identifier = (uint32_t)CONFIG_IDENTIFIER;
         current_config.version = (uint32_t)CONFIG_VERSION;
-        
         current_config.ntsc_pal_toggle = current_ntsc;
+        current_config.scanlines = 1;
 
         sleep_ms(10);
-
         save_config();
-    }
-    else
-    {        
-        printf("%s: Loaded Config: Id: %08X Version: %d\n ntsc_pal_toggle: %d\n",__func__, current_config.identifier, current_config.version, current_config.ntsc_pal_toggle);
+        return;
     }
 
+    if (current_config.version == 0x01) {
+        /* v1 had no scanlines field; leftover flash/BSS word is often 0. */
+        current_config.version = CONFIG_VERSION;
+        current_config.scanlines = 1;
+        printf("%s: Migrated config v1 -> v2, scanlines on\n", __func__);
+        save_config();
+        return;
+    }
+
+    if (current_config.version != CONFIG_VERSION) {
+        printf("%s: Old or invalid config detected - resetting\n", __func__);
+        memset(&current_config, 0, sizeof(Config));
+        current_config.identifier = (uint32_t)CONFIG_IDENTIFIER;
+        current_config.version = (uint32_t)CONFIG_VERSION;
+        current_config.ntsc_pal_toggle = current_ntsc;
+        current_config.scanlines = 1;
+        sleep_ms(10);
+        save_config();
+        return;
+    }
+
+    current_config.scanlines = current_config.scanlines ? 1u : 0u;
+    printf("%s: Loaded Config: Id: %08X Version: %d\n ntsc_pal_toggle: %d scanlines: %d\n",
+        __func__, current_config.identifier, current_config.version,
+        current_config.ntsc_pal_toggle, current_config.scanlines);
 }
 
  
@@ -1301,6 +1322,81 @@ void toggle_ntsc_pal_mode()
     dma_start();
     pio_start();
 */
+}
+
+static void toggle_scanlines(void)
+{
+    current_config.scanlines = current_config.scanlines ? 0u : 1u;
+    dvi_set_scanline(&dvi0, current_config.scanlines != 0);
+    printf("%s: scanlines %s\n", __func__, current_config.scanlines ? "on" : "off");
+    save_config();
+}
+
+#define PAUSE_DEBOUNCE_US    80000u
+#define PAUSE_TAP_WINDOW_US  3000000u
+#define PAUSE_HOLD_US        3000000u
+
+typedef enum {
+    PAUSE_IDLE = 0,
+    PAUSE_DOWN,
+    PAUSE_HELD,
+} pause_state_t;
+
+/* Short taps: 4 within 3s → NTSC/PAL. Hold 3s → scanlines. A hold is not a tap. */
+static void poll_pause_button(uint32_t now)
+{
+    static pause_state_t state = PAUSE_IDLE;
+    static bool prev_down = false;
+    static uint8_t tap_count = 0;
+    static uint32_t down_at_us = 0;
+    static uint32_t last_tap_us = 0;
+    static uint32_t last_edge_us = 0;
+
+    bool down = !gpio_get(PAUSE_PIN);
+
+    switch (state) {
+    case PAUSE_IDLE:
+        if (down && !prev_down) {
+            if (last_edge_us != 0 && (now - last_edge_us) < PAUSE_DEBOUNCE_US) {
+                break;
+            }
+            state = PAUSE_DOWN;
+            down_at_us = now;
+            last_edge_us = now;
+        }
+        break;
+
+    case PAUSE_DOWN:
+        if (!down) {
+            last_edge_us = now;
+            if (tap_count == 0 || (now - last_tap_us) > PAUSE_TAP_WINDOW_US) {
+                tap_count = 1;
+            } else {
+                tap_count++;
+            }
+            last_tap_us = now;
+            printf("pause: %u/4\n", (unsigned)tap_count);
+            if (tap_count >= 4) {
+                tap_count = 0;
+                toggle_ntsc_pal_mode();
+            }
+            state = PAUSE_IDLE;
+        } else if ((now - down_at_us) >= PAUSE_HOLD_US) {
+            tap_count = 0;
+            toggle_scanlines();
+            state = PAUSE_HELD;
+        }
+        break;
+
+    case PAUSE_HELD:
+        if (!down) {
+            last_edge_us = now;
+            state = PAUSE_IDLE;
+        }
+        break;
+    }
+
+    prev_down = down;
 } 
 
  const uint LED_PIN = 17; //PICO_DEFAULT_LED_PIN;
@@ -2001,6 +2097,8 @@ int main(void)
 	} else {
 		printf("boot logo: FatFS mount failed — PETSCII badge\n");
 	}
+	printf("dvi scanlines: %s (hold pause 3s to toggle)\n",
+		current_config.scanlines ? "on" : "off");
 	fflush(stdout);
 
 	// Decode scratch clobbers IMAGE_DATA — restore test pattern before DMA.
@@ -2027,11 +2125,6 @@ int main(void)
 
     frameReady = false;
 
-    /* 4x pause (active-low) within 3s -> toggle NTSC/PAL pin. */
-    bool pause_prev = false;
-    uint8_t pause_count = 0;
-    uint32_t pause_last_us = 0;
-
     frameReady = true;
     gpio_put(LED_PIN, frameReady);
     uint32_t led_blink_us = 500 * 1000;
@@ -2051,29 +2144,7 @@ int main(void)
             led_next_us = now + led_blink_us;
         }
 
-        //tight_loop_contents();
-
-        bool pause_now = !gpio_get(PAUSE_PIN);
-        if (pause_now && !pause_prev) {
-            /* New press. Restart the sequence if the last one was >3s ago. */
-            if (pause_count == 0 || (now - pause_last_us) > 3000000u) {
-                pause_count = 1;
-            } else if ((now - pause_last_us) > 80000u) {
-                /* Ignore bounces closer than 80ms. */
-                pause_count++;
-            } else {
-                pause_prev = pause_now;
-                continue; /* bounce — don't update last_us */
-            }
-            pause_last_us = now;
-            printf("pause: %u/4\n", (unsigned)pause_count);
-            if (pause_count >= 4) {
-                pause_count = 0;
-                toggle_ntsc_pal_mode();
-            }
-        }
-        pause_prev = pause_now;
-
+        poll_pause_button(now);
     }
 
     return 0;

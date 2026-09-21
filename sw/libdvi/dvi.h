@@ -66,7 +66,7 @@ struct dvi_inst {
     int samples_per_line24;
     
     bool data_island_is_enabled;
-    bool scanline_is_enabled;
+    volatile bool scanline_is_enabled;
     data_island_stream_t next_data_stream;
     audio_ring_t  audio_ring;
 
@@ -129,7 +129,7 @@ void dvi_set_audio_freq(struct dvi_inst *inst, int audio_freq, int cts, int n);
 void dvi_set_spd_info_frame(struct dvi_inst *inst, const char *vendor, const char *product, uint8_t sdi);
 bool dvi_update_data_packet_(struct dvi_inst *inst, data_packet_t *packet);
 
-inline void dvi_set_scanline(struct dvi_inst *inst, bool value) {
+static inline void dvi_set_scanline(struct dvi_inst *inst, bool value) {
     inst->scanline_is_enabled = value;
 }
 inline dvi_blank_t *dvi_get_blank_settings(struct dvi_inst *inst) {

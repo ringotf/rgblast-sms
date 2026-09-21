@@ -66,7 +66,10 @@ typedef struct {
     uint32_t identifier;
     uint32_t version;
     uint32_t ntsc_pal_toggle;
+    uint32_t scanlines; /* 0 = off, nonzero = CRT scanlines (odd HDMI lines black) */
 } Config;
+
+extern Config current_config;
 
 //extern const uint8_t __flash_config_start[];
 
@@ -80,4 +83,4 @@ typedef struct {
 
 //#define FLASH_CONFIG_OFFSET ((uint32_t)__flash_config_start - XIP_BASE)
 #define CONFIG_IDENTIFIER 0x52474253 //ASCII "RGBS"
-#define CONFIG_VERSION 0x01
+#define CONFIG_VERSION 0x02 /* v1: ntsc_pal only; v2 adds scanlines */

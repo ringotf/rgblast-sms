@@ -588,7 +588,7 @@ static void __dvi_func(dvi_dma1_irq)() {
 // DVI Data island related
 void dvi_audio_init(struct dvi_inst *inst) {
     inst->data_island_is_enabled = false;
-    inst->scanline_is_enabled = false;
+    inst->scanline_is_enabled = true;
     inst->audio_freq = 0;
     inst->samples_per_frame = 0;
     inst->samples_per_line24 = 0;
