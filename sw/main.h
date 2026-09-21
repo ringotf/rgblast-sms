@@ -23,8 +23,8 @@
 #define sms_pixel_width 320 /// 256 //256 //256
 #define sms_pixel_height 240 /// 192 //190 //192
 
-// Capture is active height only (PIO skips overscan). Pad to %5 for 5×6 pack.
-#define scanlines_in_active_area  (((sms_pixel_height + 4) / 5) * 5)
+// Capture is active height only (PIO skips overscan).
+#define scanlines_in_active_area  sms_pixel_height
 
 extern volatile uint16_t sms_v_lines_to_skip;
 
@@ -66,7 +66,7 @@ typedef struct {
     uint32_t identifier;
     uint32_t version;
     uint32_t ntsc_pal_toggle;
-    uint32_t scanlines; /* 0 = off, nonzero = CRT scanlines (odd HDMI lines black) */
+    uint32_t scanlines; /* 0 off, nonzero = 70/30 two-line blend */
 } Config;
 
 extern Config current_config;
@@ -83,4 +83,4 @@ extern Config current_config;
 
 //#define FLASH_CONFIG_OFFSET ((uint32_t)__flash_config_start - XIP_BASE)
 #define CONFIG_IDENTIFIER 0x52474253 //ASCII "RGBS"
-#define CONFIG_VERSION 0x02 /* v1: ntsc_pal only; v2 adds scanlines */
+#define CONFIG_VERSION 0x04 /* v4 adds 70/30 two-line blend */

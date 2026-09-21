@@ -59,4 +59,5 @@
  * composites from XIP (no RAM bitmap, no FatFS cache file). */
 bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes);
 void boot_logo_init(void);
-void boot_logo_composite_scanline(uint16_t *dst, uint16_t vis_y, uint16_t width);
+bool boot_logo_is_active(void);
+void boot_logo_composite_scanline(uint8_t *dst, uint16_t vis_y, uint16_t width);

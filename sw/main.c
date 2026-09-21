@@ -92,13 +92,7 @@ void process_logs(void) {
 */
 
 #define IMAGE_SIZE_PIXELS (pixels_in_scanline * scanlines_in_active_area)
-#define PIXELS_PER_WORD 5u // 5px*6bpp+2bits
-// Map SM: 5×6bpp pixels per uint32_t (autopush @ 30). Capture autopush @ 3 → map.
-#if (IMAGE_SIZE_PIXELS % PIXELS_PER_WORD) != 0
-#error IMAGE_SIZE_PIXELS must be divisible by 5 for packed 6bpp FB
-#endif
-#define IMAGE_SIZE_WORDS (IMAGE_SIZE_PIXELS / PIXELS_PER_WORD)
-#define IMAGE_SIZE_BYTES (IMAGE_SIZE_WORDS * (int)sizeof(uint32_t))
+#define IMAGE_SIZE_BYTES  IMAGE_SIZE_PIXELS
 // One DMA word per channel sample (R,G,B) from capture → map TX.
 #define CAPTURE_SAMPLES_PER_FRAME (IMAGE_SIZE_PIXELS * 3u)
 
@@ -127,28 +121,17 @@ uint offset_map_program;
 uint32_t vsync_detector_pio_delay_us = 8; //anything from 20us to 150us
 
 
-// Packed 6bpp: word holds pixels 5i..5i+4 (left-shift ISR on map SM).
-// [29:24]=pix0 … [5:0]=pix4; each pix = (R2<<4)|(G2<<2)|B2.
-uint32_t IMAGE_DATA[IMAGE_SIZE_WORDS];
-// DMA reset channel reloads write_addr from this pointer value.
-// (Count-chain reloaders retired: V irq 1 ISR is the sole frame arm.)
-uint32_t *IMAGE_DATA_ADDRESS = IMAGE_DATA;
+// 8bpp RGB222: one byte per pixel (R2<<4)|(G2<<2)|B2 in bits 5:0.
+uint8_t IMAGE_DATA[IMAGE_SIZE_BYTES] __attribute__((aligned(4)));
+uint8_t *IMAGE_DATA_ADDRESS = IMAGE_DATA;
 // Relay DMA reloader count (kept for commented chain-reload path / undo).
 // static uint32_t map_in_transfer_count = CAPTURE_SAMPLES_PER_FRAME;
 
 // Incremented each accepted-V frame arm (loose-GND recovery playtest).
 volatile uint32_t frame_arm_count = 0;
 
-// Left-shift map ISR: after 5 pixels, [29:24]=p0 … [5:0]=p4.
-static inline uint32_t fb_pix6_shift(uint32_t phase /*0..4*/) {
-	return 24u - phase * 6u;
-}
-
-static inline void fb_set_pix6(uint32_t *fb, uint32_t pixel_index, uint8_t pix6) {
-	uint32_t wi = pixel_index / 5u;
-	uint32_t sh = fb_pix6_shift(pixel_index % 5u);
-	uint32_t mask = 0x3fu << sh;
-	fb[wi] = (fb[wi] & ~mask) | (((uint32_t)pix6 & 0x3fu) << sh);
+static inline void fb_set_pix6(uint8_t *fb, uint32_t pixel_index, uint8_t pix6) {
+	fb[pixel_index] = pix6 & 0x3fu;
 }
 
 // --- previous 3×9 therm pack helpers (undo) ---
@@ -339,7 +322,7 @@ void fill_framebuffer_with_test_pattern() {
 		uint8_t t = level_to_2bit[row_val];
 
 		for(uint32_t x = 0; x < pixels_in_scanline; x++) {
-			// 6bpp already mapped: (R2<<4)|(G2<<2)|B2 — packed 5/word
+			// 6bpp: (R2<<4)|(G2<<2)|B2, one byte per pixel
 			uint8_t r = 0, g = 0, b = 0;
 
 			if(x < test_divs)
@@ -625,8 +608,8 @@ void core1_main()
 	// ADC + fill timer setup on this core; fill IRQ still runs on core0 (default pool).
 	config_audio();
 
-	dvi0.vertical_repeat = DVI_VERTICAL_REPEAT_SMS;
-	dvi_set_scanline(&dvi0, current_config.scanlines != 0);
+	dvi0.vertical_repeat = 1;
+	dvi_set_scanline(&dvi0, current_config.scanlines);
 	dvi_register_irqs_this_core(&dvi0, DVI_DMA_IRQ);
 
 	while (true) {
@@ -641,6 +624,7 @@ void core1_main()
 
 		fill_framebuffer_with_test_pattern();
 		boot_logo_init();
+		dvi_sms_prefill(&dvi0, IMAGE_DATA, 3);
 		dvi_start(&dvi0);
 		dvi_scanbuf_main_12bpp_noqueue_sms(&dvi0, IMAGE_DATA);
 		dvi_stop(&dvi0);
@@ -925,7 +909,7 @@ void claim_dma()
 
 void config_dma()
 {
-    // Path: capture RX --map_in--> map TX; map RX --capture--> IMAGE_DATA (5×6bpp words).
+    // Path: capture RX --map_in--> map TX; map RX --capture--> IMAGE_DATA (1 byte/pixel).
     //
     // Policy A: one-shot per field. No end-of-count chain reload.
     // Each accepted V (PIO irq 1) aborts + rearms both channels from IMAGE_DATA base.
@@ -937,7 +921,7 @@ void config_dma()
     // --- Relay: capture RX → map TX ---
     // PIO RX/TX FIFOs are always 32-bit entries (autopush@3 still pushes a full
     // word with data in the low bits). DMA_SIZE_8 would NOT match FIFO access.
-    // Counts: CAPTURE_SAMPLES_PER_FRAME = pixels*3; FB words = pixels/5.
+    // Counts: CAPTURE_SAMPLES_PER_FRAME = pixels*3; FB bytes = pixels.
     dma_channel_config c_in = dma_channel_get_default_config(dma_chan_map_in);
     channel_config_set_transfer_data_size(&c_in, DMA_SIZE_32);
     channel_config_set_read_increment(&c_in, false);
@@ -959,13 +943,12 @@ void config_dma()
     // dma_channel_config c_in_rst = dma_channel_get_default_config(dma_chan_map_in_reset);
     // ... writes al1_transfer_count_trig from map_in_transfer_count ...
 
-    // --- FB: map RX → IMAGE_DATA ---
+    // --- FB: map RX → IMAGE_DATA (8-bit pixels; each PIO FIFO pop is 32-bit with data in [5:0]) ---
     dma_channel_config c = dma_channel_get_default_config(dma_chan_capture);
-    channel_config_set_transfer_data_size(&c, DMA_SIZE_32);
+    channel_config_set_transfer_data_size(&c, DMA_SIZE_8);
     channel_config_set_read_increment(&c, false);
     channel_config_set_write_increment(&c, true);
     channel_config_set_dreq(&c, pio_get_dreq(mapPIO, sm_map, false));
-    // channel_config_set_chain_to(&c, dma_chan_reset); // old continuous wrap
     channel_config_set_chain_to(&c, dma_chan_capture); // self = no chain (one-shot)
     channel_config_set_enable(&c, true);
     dma_channel_configure(
@@ -973,7 +956,7 @@ void config_dma()
         &c,
         IMAGE_DATA,
         &mapPIO->rxf[sm_map],
-        IMAGE_SIZE_WORDS,
+        IMAGE_SIZE_BYTES,
         false
     );
 
@@ -1009,14 +992,14 @@ static void __not_in_flash_func(frame_arm_isr)(void)
     pio_sm_clear_fifos(vidPIO, sm_read);
     pio_sm_exec(vidPIO, sm_read, pio_encode_jmp(offset_read_program));
 
-    // Map: full re-init so 5×6 pack phase is pixel 0 (partial frame must not stick).
+    // Map: full re-init so 6-bit pixel phase is clean (partial frame must not stick).
     pio_therm_map_program_init(mapPIO, sm_map, offset_map_program);
     pio_sm_clear_fifos(mapPIO, sm_map);
 
     // One-shot full-frame transfers from IMAGE_DATA[0].
     dma_channel_set_trans_count(dma_chan_map_in, CAPTURE_SAMPLES_PER_FRAME, true);
     dma_channel_set_write_addr(dma_chan_capture, IMAGE_DATA, false);
-    dma_channel_set_trans_count(dma_chan_capture, IMAGE_SIZE_WORDS, true);
+    dma_channel_set_trans_count(dma_chan_capture, IMAGE_SIZE_BYTES, true);
 
     // Map before capture so TX is already pulling when samples arrive.
     pio_sm_set_enabled(mapPIO, sm_map, true);
@@ -1189,7 +1172,7 @@ void load_config()
         current_config.identifier = (uint32_t)CONFIG_IDENTIFIER;
         current_config.version = (uint32_t)CONFIG_VERSION;
         current_config.ntsc_pal_toggle = current_ntsc;
-        current_config.scanlines = 1;
+        current_config.scanlines = 2;
 
         sleep_ms(10);
         save_config();
@@ -1197,10 +1180,35 @@ void load_config()
     }
 
     if (current_config.version == 0x01) {
-        /* v1 had no scanlines field; leftover flash/BSS word is often 0. */
         current_config.version = CONFIG_VERSION;
-        current_config.scanlines = 1;
-        printf("%s: Migrated config v1 -> v2, scanlines on\n", __func__);
+        current_config.scanlines = 2;
+        printf("%s: Migrated config v1 -> v4, scanlines 70%%\n", __func__);
+        save_config();
+        return;
+    }
+
+    if (current_config.version == 0x02) {
+        /* v2: 0=off, 1=black, 2=grey → v4: 0=off, 1=70%, 2=70/30, 3=black, 4=grey */
+        if (current_config.scanlines == 1) {
+            current_config.scanlines = 3;
+        } else if (current_config.scanlines == 2) {
+            current_config.scanlines = 4;
+        }
+        current_config.version = CONFIG_VERSION;
+        printf("%s: Migrated config v2 -> v4, scanlines=%lu\n",
+            __func__, (unsigned long)current_config.scanlines);
+        save_config();
+        return;
+    }
+
+    if (current_config.version == 0x03) {
+        /* v3: 0 off, 1 70%, 2 black, 3 grey → insert 70/30 at 2 */
+        if (current_config.scanlines >= 2u) {
+            current_config.scanlines++;
+        }
+        current_config.version = CONFIG_VERSION;
+        printf("%s: Migrated config v3 -> v4, scanlines=%lu\n",
+            __func__, (unsigned long)current_config.scanlines);
         save_config();
         return;
     }
@@ -1211,13 +1219,15 @@ void load_config()
         current_config.identifier = (uint32_t)CONFIG_IDENTIFIER;
         current_config.version = (uint32_t)CONFIG_VERSION;
         current_config.ntsc_pal_toggle = current_ntsc;
-        current_config.scanlines = 1;
+        current_config.scanlines = 2;
         sleep_ms(10);
         save_config();
         return;
     }
 
-    current_config.scanlines = current_config.scanlines ? 1u : 0u;
+    if (current_config.scanlines > 4u) {
+        current_config.scanlines = 2u;
+    }
     printf("%s: Loaded Config: Id: %08X Version: %d\n ntsc_pal_toggle: %d scanlines: %d\n",
         __func__, current_config.identifier, current_config.version,
         current_config.ntsc_pal_toggle, current_config.scanlines);
@@ -1291,6 +1301,9 @@ void pio_stop()
 
 
 
+static volatile bool scanline_cfg_dirty;
+static uint32_t scanline_cfg_dirty_at;
+
 void toggle_ntsc_pal_mode()
 {
     current_ntsc = !current_ntsc;
@@ -1310,7 +1323,8 @@ void toggle_ntsc_pal_mode()
         sms_v_lines_to_skip = sms_v_lines_to_skip_pal;
     }
 
-    save_config();
+    scanline_cfg_dirty = true;
+    scanline_cfg_dirty_at = time_us_32();
 
 /*  
     pio_stop();
@@ -1324,39 +1338,61 @@ void toggle_ntsc_pal_mode()
 */
 }
 
-static void toggle_scanlines(void)
+static const char *scanline_mode_name(uint32_t mode)
 {
-    current_config.scanlines = current_config.scanlines ? 0u : 1u;
-    dvi_set_scanline(&dvi0, current_config.scanlines != 0);
-    printf("%s: scanlines %s\n", __func__, current_config.scanlines ? "on" : "off");
-    save_config();
+    switch (mode) {
+    case 2: return "70/30 lines";
+    default: return "off";
+    }
+}
+
+static void cycle_scanlines(void)
+{
+    current_config.scanlines = current_config.scanlines ? 0u : 2u;
+    dvi_set_scanline(&dvi0, current_config.scanlines);
+    printf("%s: scanlines %s\n", __func__, scanline_mode_name(current_config.scanlines));
+    scanline_cfg_dirty = true;
+    scanline_cfg_dirty_at = time_us_32();
+}
+
+static void poll_config_save(uint32_t now)
+{
+    if (scanline_cfg_dirty && (uint32_t)(now - scanline_cfg_dirty_at) > 500000u) {
+        scanline_cfg_dirty = false;
+        save_config();
+    }
 }
 
 #define PAUSE_DEBOUNCE_US    80000u
-#define PAUSE_TAP_WINDOW_US  3000000u
-#define PAUSE_HOLD_US        3000000u
+#define PAUSE_TAP_WINDOW_US  1000000u
+#define PAUSE_HOLD_US        2000000u //changed to 2 second hold.
 
 typedef enum {
     PAUSE_IDLE = 0,
     PAUSE_DOWN,
+    PAUSE_RELEASING,
     PAUSE_HELD,
 } pause_state_t;
 
-/* Short taps: 4 within 3s → NTSC/PAL. Hold 3s → scanlines. A hold is not a tap. */
+/* Short taps: 4 with <1s between each → NTSC/PAL. Hold 3s → cycle scanlines. */
 static void poll_pause_button(uint32_t now)
 {
     static pause_state_t state = PAUSE_IDLE;
-    static bool prev_down = false;
     static uint8_t tap_count = 0;
     static uint32_t down_at_us = 0;
+    static uint32_t release_at_us = 0;
     static uint32_t last_tap_us = 0;
     static uint32_t last_edge_us = 0;
 
     bool down = !gpio_get(PAUSE_PIN);
 
+    if (tap_count != 0 && (now - last_tap_us) > PAUSE_TAP_WINDOW_US) {
+        tap_count = 0;
+    }
+
     switch (state) {
     case PAUSE_IDLE:
-        if (down && !prev_down) {
+        if (down) {
             if (last_edge_us != 0 && (now - last_edge_us) < PAUSE_DEBOUNCE_US) {
                 break;
             }
@@ -1368,12 +1404,22 @@ static void poll_pause_button(uint32_t now)
 
     case PAUSE_DOWN:
         if (!down) {
+            state = PAUSE_RELEASING;
+            release_at_us = now;
+        } else if ((now - down_at_us) >= PAUSE_HOLD_US) {
+            tap_count = 0;
+            cycle_scanlines();
+            state = PAUSE_HELD;
+        }
+        break;
+
+    case PAUSE_RELEASING:
+        if (down) {
+            /* Bounce: still the same press. Keep original down_at_us. */
+            state = PAUSE_DOWN;
+        } else if ((now - release_at_us) >= PAUSE_DEBOUNCE_US) {
             last_edge_us = now;
-            if (tap_count == 0 || (now - last_tap_us) > PAUSE_TAP_WINDOW_US) {
-                tap_count = 1;
-            } else {
-                tap_count++;
-            }
+            tap_count++;
             last_tap_us = now;
             printf("pause: %u/4\n", (unsigned)tap_count);
             if (tap_count >= 4) {
@@ -1381,10 +1427,6 @@ static void poll_pause_button(uint32_t now)
                 toggle_ntsc_pal_mode();
             }
             state = PAUSE_IDLE;
-        } else if ((now - down_at_us) >= PAUSE_HOLD_US) {
-            tap_count = 0;
-            toggle_scanlines();
-            state = PAUSE_HELD;
         }
         break;
 
@@ -1395,8 +1437,6 @@ static void poll_pause_button(uint32_t now)
         }
         break;
     }
-
-    prev_down = down;
 } 
 
  const uint LED_PIN = 17; //PICO_DEFAULT_LED_PIN;
@@ -2097,8 +2137,8 @@ int main(void)
 	} else {
 		printf("boot logo: FatFS mount failed — PETSCII badge\n");
 	}
-	printf("dvi scanlines: %s (hold pause 3s to toggle)\n",
-		current_config.scanlines ? "on" : "off");
+	printf("dvi scanlines: %s (hold pause 2s: off / 70-30 lines)\n",
+		scanline_mode_name(current_config.scanlines));
 	fflush(stdout);
 
 	// Decode scratch clobbers IMAGE_DATA — restore test pattern before DMA.
@@ -2123,29 +2163,23 @@ int main(void)
 	multicore_reset_core1();
 	multicore_launch_core1(core1_main);
 
-    frameReady = false;
+	frameReady = true;
+	gpio_put(LED_PIN, frameReady);
+	uint32_t led_blink_us = 500 * 1000;
+	uint32_t led_next_us = time_us_32() + led_blink_us;
 
-    frameReady = true;
-    gpio_put(LED_PIN, frameReady);
-    uint32_t led_blink_us = 500 * 1000;
-    uint32_t led_next_us = time_us_32() + led_blink_us;
+	while (1) {
+		dvi_poll_dim_encode();
 
-    //added this else the led doesnt blink when not checking the pause pin????
-    //toggle_ntsc_pal_mode();
-
-    while (1) {
-        // Flash-ADC / CSYNC thresholds stay at boot digital calib (audio owns ADC after).
-        // tud_task also runs from stdio USB background IRQ.
-
-        uint32_t now = time_us_32();
-        if ((int32_t)(now - led_next_us) >= 0) {
-            frameReady = !frameReady;
-            gpio_put(LED_PIN, frameReady);
-            led_next_us = now + led_blink_us;
-        }
-
-        poll_pause_button(now);
-    }
+		uint32_t now = time_us_32();
+		if ((int32_t)(now - led_next_us) >= 0) {
+			frameReady = !frameReady;
+			gpio_put(LED_PIN, frameReady);
+			led_next_us = now + led_blink_us;
+		}
+		poll_pause_button(now);
+		poll_config_save(now);
+	}
 
     return 0;
 }

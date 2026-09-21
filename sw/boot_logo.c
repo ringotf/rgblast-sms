@@ -605,7 +605,12 @@ void boot_logo_init(void)
 	boot_logo_active = true;
 }
 
-void __not_in_flash_func(boot_logo_composite_scanline)(uint16_t *dst, uint16_t vis_y, uint16_t width)
+bool boot_logo_is_active(void)
+{
+	return boot_logo_active;
+}
+
+void __not_in_flash_func(boot_logo_composite_scanline)(uint8_t *dst, uint16_t vis_y, uint16_t width)
 {
 	if (!boot_logo_active) return;
 	if (boot_logo_deadline_us == 0) {
@@ -624,7 +629,7 @@ void __not_in_flash_func(boot_logo_composite_scanline)(uint16_t *dst, uint16_t v
 	const uint8_t *src = (boot_logo_custom && boot_logo_custom_pix)
 		? (boot_logo_custom_pix + (size_t)row * boot_logo_w)
 		: boot_logo_badge[row];
-	uint16_t *out = dst + x0;
+	uint8_t *out = dst + x0;
 	for (uint16_t x = 0; x < n; x++) {
 		uint8_t p = src[x];
 		if (p != BOOT_LOGO_TRANSPARENT) out[x] = p;

@@ -5,7 +5,7 @@
 ;   clkdiv = (DVI bit_clk / sms_clk) / 2  (same as old line SM)
 ;
 ; 3-bit thermometer per channel sample. Autopush @ 3 → one RX word per R/G/B.
-; DMA relays each word to map SM TX; map does 3→2 and packs 5×6bpp → FB.
+; DMA relays each word to map SM TX; map does 3→2 and emits one 6bpp byte/pixel.
 ;
 ; SPDT mux via SET (base SWITCH_R_PIN): R=0b010 G=0b100 B=0b001.
 ; Settle-then-sample; B left selected between pixels / during wait.

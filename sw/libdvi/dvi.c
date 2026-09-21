@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <string.h>
 #include "hardware/dma.h"
 #include "hardware/irq.h"
 
@@ -7,6 +8,8 @@
 #include "dvi_serialiser.h"
 #include "tmds_encode.h"
 #include "hardware/gpio.h"
+#include "hardware/sync.h"
+#include "pico/time.h"
 
 #include "../main.h"
 
@@ -24,6 +27,7 @@
 static struct dvi_inst *dma_irq_privdata[2];
 static void dvi_dma0_irq();
 static void dvi_dma1_irq();
+static void scanline_lut_init(void);
 
 static inline void dvi_update_data_packet(struct dvi_inst *inst) {
     data_packet_t packet;
@@ -40,6 +44,7 @@ void dvi_init(struct dvi_inst *inst, uint spinlock_tmds_queue, uint spinlock_col
     inst->dvi_frame_count = 0;
     inst->vertical_repeat = DVI_VERTICAL_REPEAT_DEFAULT;
 
+    scanline_lut_init();
     dvi_audio_init(inst);
     dvi_timing_state_init(&inst->timing_state);
     dvi_serialiser_init(&inst->ser_cfg);
@@ -59,9 +64,10 @@ void dvi_init(struct dvi_inst *inst, uint spinlock_tmds_queue, uint spinlock_col
 
     dvi_setup_scanline_for_vblank(inst->timing, inst->dma_cfg, true, &inst->dma_list_vblank_sync);
     dvi_setup_scanline_for_vblank(inst->timing, inst->dma_cfg, false, &inst->dma_list_vblank_nosync);
-    dvi_setup_scanline_for_active(inst->timing, inst->dma_cfg, (void*)SRAM_BASE, &inst->dma_list_active, false);
-    dvi_setup_scanline_for_active(inst->timing, inst->dma_cfg, NULL, &inst->dma_list_error, false);
-    dvi_setup_scanline_for_active(inst->timing, inst->dma_cfg, NULL, &inst->dma_list_active_blank, true);
+    dvi_setup_scanline_for_active(inst->timing, inst->dma_cfg, (void*)SRAM_BASE, &inst->dma_list_active, 0);
+    dvi_setup_scanline_for_active(inst->timing, inst->dma_cfg, NULL, &inst->dma_list_error, 0);
+    dvi_setup_scanline_for_active(inst->timing, inst->dma_cfg, NULL, &inst->dma_list_active_blank, 1);
+    dvi_setup_scanline_for_active(inst->timing, inst->dma_cfg, NULL, &inst->dma_list_scanline, 2);
 
     uint16_t mask = 0;
 
@@ -155,6 +161,9 @@ void dvi_start(struct dvi_inst *inst) {
     if (inst->dvi_started) {
         return;
     }
+    dvi_timing_state_init(&inst->timing_state);
+    inst->tmds_buf_release[0] = NULL;
+    inst->tmds_buf_release[1] = NULL;
     _dvi_load_dma_op(inst->dma_cfg, &inst->dma_list_vblank_nosync);
     dma_start_channel_mask(
         (1u << inst->dma_cfg[0].chan_ctrl) |
@@ -228,16 +237,21 @@ static inline void __dvi_func_x(_dvi_prepare_scanline_12bpp)(struct dvi_inst *in
 	queue_add_blocking_u32(&inst->q_tmds_valid, &tmdsbuf);
 }
 
-static inline void __dvi_func_x(_dvi_prepare_scanline_6bpp)(struct dvi_inst *inst, uint32_t *scanbuf) {
-    uint32_t *tmdsbuf = NULL;
-    queue_remove_blocking_u32(&inst->q_tmds_free, &tmdsbuf);
-    uint pixwidth = inst->timing->h_active_pixels;
-    uint words_per_channel = pixwidth / DVI_SYMBOLS_PER_WORD;
-    // Scanline buffers are half-resolution; the functions take the number of *input* pixels as parameter.
-    tmds_encode_data_channel_16bpp(scanbuf, tmdsbuf + 0 * words_per_channel, pixwidth / 2, DVI_6BPP_BLUE_MSB,  DVI_6BPP_BLUE_LSB );
-    tmds_encode_data_channel_16bpp(scanbuf, tmdsbuf + 1 * words_per_channel, pixwidth / 2, DVI_6BPP_GREEN_MSB, DVI_6BPP_GREEN_LSB);
-    tmds_encode_data_channel_16bpp(scanbuf, tmdsbuf + 2 * words_per_channel, pixwidth / 2, DVI_6BPP_RED_MSB,   DVI_6BPP_RED_LSB  );
-    queue_add_blocking_u32(&inst->q_tmds_valid, &tmdsbuf);
+static uint32_t *__dvi_func(dvi_encode_rgb222_line)(struct dvi_inst *inst, const uint32_t *scanbuf)
+{
+	uint32_t *tmdsbuf = NULL;
+	queue_remove_blocking_u32(&inst->q_tmds_free, &tmdsbuf);
+	uint pixwidth = inst->timing->h_active_pixels;
+	uint words_per_channel = pixwidth / DVI_SYMBOLS_PER_WORD;
+	tmds_encode_data_channel_8bpp(scanbuf, tmdsbuf + 0 * words_per_channel, 160, DVI_6BPP_BLUE_MSB,  DVI_6BPP_BLUE_LSB );
+	tmds_encode_data_channel_8bpp(scanbuf, tmdsbuf + 1 * words_per_channel, 160, DVI_6BPP_GREEN_MSB, DVI_6BPP_GREEN_LSB);
+	tmds_encode_data_channel_8bpp(scanbuf, tmdsbuf + 2 * words_per_channel, 160, DVI_6BPP_RED_MSB,   DVI_6BPP_RED_LSB  );
+	return tmdsbuf;
+}
+
+static inline void __dvi_func_x(_dvi_prepare_scanline_6bpp)(struct dvi_inst *inst, const uint32_t *scanbuf) {
+	uint32_t *tmdsbuf = dvi_encode_rgb222_line(inst, scanbuf);
+	queue_add_blocking_u32(&inst->q_tmds_valid, &tmdsbuf);
 }
 
 
@@ -287,7 +301,119 @@ void __dvi_func(dvi_scanbuf_main_12bpp)(struct dvi_inst *inst) {
 //PICO GG LCD DVI Output
 //
 
-uint16_t empty_scanline[320];
+uint8_t empty_scanline[320] __attribute__((aligned(4)));
+static uint8_t dim_scanline[320] __attribute__((aligned(4)));
+static uint8_t scanline_lut[64];
+static struct dvi_inst *dim_job_inst;
+static uint32_t *dim_tmdsbuf;
+static volatile uint32_t dim_job_pending;
+static volatile uint32_t dim_job_done;
+static volatile uint32_t dim_job_id;
+volatile uint32_t dvi_pause_req;
+
+static void scanline_lut_init(void)
+{
+	for (uint p = 0; p < 64u; p++) {
+		uint r = (p >> 4) & 3u;
+		uint g = (p >> 2) & 3u;
+		uint b = p & 3u;
+		r = (r * 7u) / 10u;
+		g = (g * 7u) / 10u;
+		b = (b * 7u) / 10u;
+		scanline_lut[p] = (uint8_t)((r << 4) | (g << 2) | b);
+	}
+}
+
+static void __dvi_func(blend_7030)(uint8_t *dst, const uint8_t *a, const uint8_t *b, uint n)
+{
+	for (uint i = 0; i < n; i++) {
+		uint pa = a[i];
+		uint pb = b ? b[i] : 0u;
+		uint r = (((pa >> 4) & 3u) * 7u + ((pb >> 4) & 3u) * 3u) / 10u;
+		uint g = (((pa >> 2) & 3u) * 7u + ((pb >> 2) & 3u) * 3u) / 10u;
+		uint bl = ((pa & 3u) * 7u + (pb & 3u) * 3u) / 10u;
+		dst[i] = (uint8_t)((r << 4) | (g << 2) | bl);
+	}
+}
+
+void __dvi_func(dvi_poll_dim_encode)(void)
+{
+	if (!dim_job_pending) {
+		return;
+	}
+	uint32_t id = dim_job_id;
+	dim_job_pending = 0;
+	uint32_t *buf = dvi_encode_rgb222_line(dim_job_inst, (const uint32_t *)dim_scanline);
+	__dmb();
+	if (id != dim_job_id) {
+		queue_add_blocking_u32(&dim_job_inst->q_tmds_free, &buf);
+		return;
+	}
+	dim_tmdsbuf = buf;
+	__dmb();
+	dim_job_done = 1;
+}
+
+static void dvi_recycle_tmds_buffers(struct dvi_inst *inst)
+{
+	uint32_t *buf;
+	while (queue_try_remove_u32(&inst->q_tmds_valid, &buf)) {
+		queue_try_add_u32(&inst->q_tmds_free, &buf);
+	}
+	if (inst->tmds_buf_release[0]) {
+		queue_try_add_u32(&inst->q_tmds_free, &inst->tmds_buf_release[0]);
+		inst->tmds_buf_release[0] = NULL;
+	}
+	if (inst->tmds_buf_release[1]) {
+		queue_try_add_u32(&inst->q_tmds_free, &inst->tmds_buf_release[1]);
+		inst->tmds_buf_release[1] = NULL;
+	}
+	dim_job_id++;
+	dim_job_pending = 0;
+	dim_job_done = 0;
+}
+
+static void __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t *pix, const uint8_t *pix_next, uint16_t vis_y)
+{
+	(void)vis_y;
+	if (inst->scanline_mode) {
+		blend_7030(dim_scanline, pix, pix_next, pixels_in_scanline);
+	} else {
+		memcpy(dim_scanline, pix, pixels_in_scanline);
+	}
+	dim_job_inst = inst;
+	dim_job_done = 0;
+	dim_job_id++;
+	__dmb();
+	dim_job_pending = 1;
+
+	uint32_t *bright = dvi_encode_rgb222_line(inst, (const uint32_t *)pix);
+	queue_add_blocking_u32(&inst->q_tmds_valid, &bright);
+
+	uint32_t t0 = time_us_32();
+	while (!dim_job_done) {
+		if ((uint32_t)(time_us_32() - t0) > 250u) {
+			dim_job_id++;
+			__dmb();
+			dim_job_pending = 0;
+			dim_tmdsbuf = dvi_encode_rgb222_line(inst, (const uint32_t *)dim_scanline);
+			break;
+		}
+		tight_loop_contents();
+	}
+	queue_add_blocking_u32(&inst->q_tmds_valid, &dim_tmdsbuf);
+}
+
+void dvi_sms_prefill(struct dvi_inst *inst, uint8_t *fb, uint n_lines)
+{
+	for (uint y = 0; y < n_lines; y++) {
+		const uint8_t *pix = fb + y * (uint)pixels_in_scanline;
+		const uint8_t *pix_next = (y + 1u < (uint)sms_pixel_height)
+			? fb + (y + 1u) * (uint)pixels_in_scanline
+			: NULL;
+		dvi_sms_queue_line(inst, pix, pix_next, (uint16_t)y);
+	}
+}
 /*
 // Ugh copy/paste but it lets us garbage collect the TMDS stuff that is not being used from .scratch_x
 void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_gg)(struct dvi_inst *inst, uint16_t *scanbuf1, uint16_t *scanbuf2, uint32_t dma_chan_fb1, uint32_t dma_chan_fb2) 
@@ -381,103 +507,43 @@ void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_gg)(struct dvi_inst *inst, uint16
     __builtin_unreachable();
 }
 */
-// FB: packed 5×6bpp pixels per word (map SM left-shift ISR, autopush 30).
-// Word: [29:24]=pix0 … [5:0]=pix4; each pix already (R2<<4)|(G2<<2)|B2.
-// 320%5==0 and skip*320%5==0 ⇒ every visible line starts phase 0 (no head align).
-void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_sms)(struct dvi_inst *inst, uint32_t *scanbuf1) 
+// FB: 320×240 RGB222, one byte per pixel (map SM autopush 6, DMA_SIZE_8).
+void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_sms)(struct dvi_inst *inst, uint8_t *scanbuf1) 
 {
-	uint16_t y = 0;
-	const uint32_t *curr_framebuffer = scanbuf1;
+	uint16_t y = 3; /* dvi_sms_prefill already queued lines 0..2 */
+	uint8_t *curr_framebuffer = scanbuf1;
 
-	bool frame_tail = false;
 	uint8_t hpd_lost = 0;
 
-	const uint16_t h_pixels = inst->timing->h_active_pixels / DVI_SYMBOLS_PER_WORD;
-	const uint16_t v_lines = inst->timing->v_active_lines / inst->vertical_repeat;
-	const uint16_t output_width = sms_pixel_width;
-	const uint16_t header_scanlines = (uint16_t)((v_lines - sms_pixel_height) / 2);
-	const uint16_t pixels_border = (uint16_t)((h_pixels - output_width) / 2);
-	const uint16_t footer_lines_start = (uint16_t)(header_scanlines + sms_pixel_height);
-	// FB line 0 = first captured (visible) line; PIO already skipped overscan.
-	const uint32_t y_base_offset = (uint32_t)sms_pixel_x_offset_dvi;
+	const uint16_t src_lines = sms_pixel_height;
 
 	while (1) {
-		if (y >= header_scanlines && y < footer_lines_start) {
-			// Letterbox borders (empty_scanline is fixed 320; never write past it)
-			const uint32_t line_len = 320u;
-			for (uint32_t c = 0; c < pixels_border && c < line_len; c++) {
-				empty_scanline[c] = 0;
+		if (y == 0 && dvi_pause_req == 1) {
+			irq_set_enabled(DMA_IRQ_0, false);
+			dvi_stop(inst);
+			dvi_recycle_tmds_buffers(inst);
+			dvi_pause_req = 2;
+			while (dvi_pause_req != 3) {
+				tight_loop_contents();
 			}
-			for (uint32_t c = (uint32_t)pixels_border + output_width; c < line_len; c++) {
-				empty_scanline[c] = 0;
-			}
-
-			// Pixel index at start of this *visible* line (skip overscan in FB).
-			const uint32_t pix0 =
-				y_base_offset + (uint32_t)(y - header_scanlines) * (uint32_t)pixels_in_scanline;
-			const uint32_t *src = curr_framebuffer + pix0 / 5u;
-			uint16_t *dst = &empty_scanline[pixels_border];
-			uint32_t n = output_width;
-
-			// Bulk: 10 pixels / 2 words per iter
-			while (n >= 10u) {
-				uint32_t w0 = src[0];
-				uint32_t w1 = src[1];
-				src += 2;
-				dst[0] = (w0 >> 24) & 0x3fu;
-				dst[1] = (w0 >> 18) & 0x3fu;
-				dst[2] = (w0 >> 12) & 0x3fu;
-				dst[3] = (w0 >> 6) & 0x3fu;
-				dst[4] = w0 & 0x3fu;
-				dst[5] = (w1 >> 24) & 0x3fu;
-				dst[6] = (w1 >> 18) & 0x3fu;
-				dst[7] = (w1 >> 12) & 0x3fu;
-				dst[8] = (w1 >> 6) & 0x3fu;
-				dst[9] = w1 & 0x3fu;
-				dst += 10;
-				n -= 10u;
-			}
-			while (n >= 5u) {
-				uint32_t w = *src++;
-				dst[0] = (w >> 24) & 0x3fu;
-				dst[1] = (w >> 18) & 0x3fu;
-				dst[2] = (w >> 12) & 0x3fu;
-				dst[3] = (w >> 6) & 0x3fu;
-				dst[4] = w & 0x3fu;
-				dst += 5;
-				n -= 5u;
-			}
-			// Tail (should be 0 when width%5==0 and phase 0)
-			if (n) {
-				uint32_t w = *src;
-				for (uint32_t i = 0; i < n; i++) {
-					dst[i] = (w >> (24u - i * 6u)) & 0x3fu;
-				}
-			}
-
-			// Boot logo overlay (transparent plane; ignores capture FB).
-			boot_logo_composite_scanline(
-				&empty_scanline[pixels_border],
-				(uint16_t)(y - header_scanlines),
-				output_width
-			);
-
-			frame_tail = false;
-		} else {
-			if (!frame_tail) {
-				for (uint32_t c = 0; c < 320u; c++) {
-					empty_scanline[c] = 0;
-				}
-				frame_tail = true;
-			}
+			dvi_sms_prefill(inst, curr_framebuffer, 3);
+			irq_set_enabled(DMA_IRQ_0, true);
+			dvi_start(inst);
+			dvi_pause_req = 0;
+			y = 3;
+			continue;
 		}
 
-		_dvi_prepare_scanline_6bpp(inst, (uint32_t *)&empty_scanline[0]);
+		uint8_t *line = curr_framebuffer +
+			(uint32_t)y * (uint32_t)pixels_in_scanline;
+		const uint8_t *pix_next = ((uint32_t)y + 1u < (uint32_t)src_lines)
+			? curr_framebuffer + ((uint32_t)y + 1u) * (uint32_t)pixels_in_scanline
+			: NULL;
+		dvi_sms_queue_line(inst, line, pix_next, y);
 
 		++y;
-		if (y == v_lines) {
+		if (y == src_lines) {
 			y = 0;
-			frame_tail = false;
 			if (gpio_get(HPD_PIN)) {
 				hpd_lost = 0;
 			} else if (++hpd_lost >= 3) {
@@ -537,10 +603,6 @@ static void __dvi_func(dvi_dma_irq_handler)(struct dvi_inst *inst) {
                         ++inst->late_scanline_ctr;
                     }
                 }
-
-                if (inst->scanline_is_enabled && (inst->timing_state.v_ctr & 1)) {
-                    is_blank_line = true;
-                }
             }
 
             if (is_blank_line) {
@@ -588,7 +650,7 @@ static void __dvi_func(dvi_dma1_irq)() {
 // DVI Data island related
 void dvi_audio_init(struct dvi_inst *inst) {
     inst->data_island_is_enabled = false;
-    inst->scanline_is_enabled = true;
+    inst->scanline_mode = 0;
     inst->audio_freq = 0;
     inst->samples_per_frame = 0;
     inst->samples_per_line24 = 0;
@@ -601,9 +663,10 @@ void dvi_enable_data_island(struct dvi_inst *inst) {
 
     dvi_setup_scanline_for_vblank_with_audio(inst->timing, inst->dma_cfg, true, &inst->dma_list_vblank_sync);
     dvi_setup_scanline_for_vblank_with_audio(inst->timing, inst->dma_cfg, false, &inst->dma_list_vblank_nosync);
-    dvi_setup_scanline_for_active_with_audio(inst->timing, inst->dma_cfg, (void*)SRAM_BASE, &inst->dma_list_active, false);
-    dvi_setup_scanline_for_active_with_audio(inst->timing, inst->dma_cfg, NULL, &inst->dma_list_error, false);
-    dvi_setup_scanline_for_active_with_audio(inst->timing, inst->dma_cfg, NULL, &inst->dma_list_active_blank, true);
+    dvi_setup_scanline_for_active_with_audio(inst->timing, inst->dma_cfg, (void*)SRAM_BASE, &inst->dma_list_active, 0);
+    dvi_setup_scanline_for_active_with_audio(inst->timing, inst->dma_cfg, NULL, &inst->dma_list_error, 0);
+    dvi_setup_scanline_for_active_with_audio(inst->timing, inst->dma_cfg, NULL, &inst->dma_list_active_blank, 1);
+    dvi_setup_scanline_for_active_with_audio(inst->timing, inst->dma_cfg, NULL, &inst->dma_list_scanline, 2);
 
     // Setup internal Data Packet streams
     dvi_update_data_island_ptr(&inst->dma_list_vblank_sync,   &inst->next_data_stream);
@@ -611,6 +674,7 @@ void dvi_enable_data_island(struct dvi_inst *inst) {
     dvi_update_data_island_ptr(&inst->dma_list_active,        &inst->next_data_stream);
     dvi_update_data_island_ptr(&inst->dma_list_error,         &inst->next_data_stream);
     dvi_update_data_island_ptr(&inst->dma_list_active_blank,  &inst->next_data_stream);
+    dvi_update_data_island_ptr(&inst->dma_list_scanline,      &inst->next_data_stream);
 }
 
 void dvi_update_data_island_ptr(struct dvi_scanline_dma_list *dma_list, data_island_stream_t *stream) {

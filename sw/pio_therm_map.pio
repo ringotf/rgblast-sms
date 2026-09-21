@@ -1,6 +1,7 @@
 ; Thermometer 3-bit → 2-bit map (legacy 3→2 thermometer map).
 ; Channel-blind: one FIFO word = one 3-bit thermo (capture autopush@3 via DMA).
-; Accumulates 2-bit results; autopush @30 → 5×6bpp pixels per word.
+; Accumulates 2-bit results; autopush @6 → one 6bpp pixel per FIFO word
+; (low 6 bits). DMA_SIZE_8 writes that byte into a 320×240×8 FB.
 ;
 ; Single-pass LSB→MSB (highest set bit wins):
 ;   bit0 set → 1, bit1 set → 2, bit2 set → 3  (overwrite)
@@ -10,7 +11,7 @@
 ; pio1 slots 0–1 reserved for dvi_serialiser (.origin 0, 2 instr, SM1–3).
 ; (Was on pio0 with vsync+capture for 12+9+11=32.)
 ;
-; OUT shift right, autopull 3; IN left autopush 30.
+; OUT shift right, autopull 3; IN left autopush 6.
 ;
 .program pio_therm_map
 .origin 2
@@ -37,8 +38,8 @@ static inline void pio_therm_map_program_init(PIO pio, uint sm, uint offset) {
     pio_sm_config c = pio_therm_map_program_get_default_config(offset);
     // OUT right, autopull every 3 bits (one thermo word per sample).
     sm_config_set_out_shift(&c, true, true, 3);
-    // IN left, autopush every 30 bits (5 pixels × 6 bpp).
-    sm_config_set_in_shift(&c, false, true, 30);
+    // IN left, autopush every 6 bits (one RGB222 pixel in bits 5:0).
+    sm_config_set_in_shift(&c, false, true, 6);
     sm_config_set_clkdiv(&c, 1.0f);
     pio_sm_init(pio, sm, offset, &c);
 }

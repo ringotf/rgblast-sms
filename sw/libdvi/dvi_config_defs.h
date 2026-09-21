@@ -25,7 +25,7 @@
 // Number of TMDS buffers to allocate (malloc()) in DVI init. You can set this
 // to 0 if you want to allocate your own (e.g. if you want static buffers)
 #ifndef DVI_N_TMDS_BUFFERS
-#define DVI_N_TMDS_BUFFERS 3
+#define DVI_N_TMDS_BUFFERS 6
 #endif
 
 // If 1, replace the DVI serialiser with a 10n1 UART (1 start bit, 10 data

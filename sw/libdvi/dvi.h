@@ -35,6 +35,7 @@ struct dvi_inst {
 	struct dvi_scanline_dma_list dma_list_active;
 	struct dvi_scanline_dma_list dma_list_error;
     struct dvi_scanline_dma_list dma_list_active_blank;
+    struct dvi_scanline_dma_list dma_list_scanline;
 
 	// After a TMDS buffer has been enqueue via a control block for the last
 	// time, two IRQs must go by before freeing. The first indicates the control
@@ -66,7 +67,7 @@ struct dvi_inst {
     int samples_per_line24;
     
     bool data_island_is_enabled;
-    volatile bool scanline_is_enabled;
+    volatile uint32_t scanline_mode; /* 0 off, 1 black, 2 grey */
     data_island_stream_t next_data_stream;
     audio_ring_t  audio_ring;
 
@@ -100,8 +101,8 @@ void dvi_start(struct dvi_inst *inst);
 void dvi_scanbuf_main_12bpp(struct dvi_inst *inst);
 //void dvi_scanbuf_main_12bpp_noqueue_gg(struct dvi_inst *inst, uint16_t *scanbuf1, uint16_t *scanbuf2, uint32_t dma_chan_fb1, uint32_t dma_chan_fb2);
 //void dvi_scanbuf_main_12bpp_noqueue_sms(struct dvi_inst *inst, uint16_t *scanbuf1, uint16_t *scanbuf2, uint32_t dma_chan_fb1, uint32_t dma_chan_fb2);
-// scanbuf: packed 5×6bpp pixels per uint32_t (map SM); no core1 LUT.
-void dvi_scanbuf_main_12bpp_noqueue_sms(struct dvi_inst *inst, uint32_t *scanbuf1);
+// scanbuf: 320×240 RGB222, one byte per pixel.
+void dvi_scanbuf_main_12bpp_noqueue_sms(struct dvi_inst *inst, uint8_t *scanbuf1);
 
 //Stops DVI pairs generations
 void dvi_stop(struct dvi_inst *inst);
@@ -129,9 +130,17 @@ void dvi_set_audio_freq(struct dvi_inst *inst, int audio_freq, int cts, int n);
 void dvi_set_spd_info_frame(struct dvi_inst *inst, const char *vendor, const char *product, uint8_t sdi);
 bool dvi_update_data_packet_(struct dvi_inst *inst, data_packet_t *packet);
 
-static inline void dvi_set_scanline(struct dvi_inst *inst, bool value) {
-    inst->scanline_is_enabled = value;
+static inline void dvi_set_scanline(struct dvi_inst *inst, uint32_t mode) {
+    inst->scanline_mode = mode;
 }
+
+/* Core0: encode the dim LUT line. Call from a tight loop; nothing else. */
+void dvi_poll_dim_encode(void);
+
+/* 0=run, 1=core0 wants pause, 2=core1 stopped, 3=core0 finished save */
+extern volatile uint32_t dvi_pause_req;
+
+void dvi_sms_prefill(struct dvi_inst *inst, uint8_t *fb, uint n_lines);
 inline dvi_blank_t *dvi_get_blank_settings(struct dvi_inst *inst) {
     return &inst->blank_settings;
 }
