@@ -304,6 +304,7 @@ void __dvi_func(dvi_scanbuf_main_12bpp)(struct dvi_inst *inst) {
 uint8_t empty_scanline[320] __attribute__((aligned(4)));
 static uint8_t dim_scanline[320] __attribute__((aligned(4)));
 static uint8_t scanline_lut[64];
+static uint8_t scanline_lut_luma[64];
 static struct dvi_inst *dim_job_inst;
 static uint32_t *dim_tmdsbuf;
 static volatile uint32_t dim_job_pending;
@@ -318,10 +319,26 @@ static void scanline_lut_init(void)
 		uint r = (p >> 4) & 3u;
 		uint g = (p >> 2) & 3u;
 		uint b = p & 3u;
-		r = (r * 7u) / 10u;
-		g = (g * 7u) / 10u;
-		b = (b * 7u) / 10u;
-		scanline_lut[p] = (uint8_t)((r << 4) | (g << 2) | b);
+
+		/* Mode 1: per-channel ~70% (1 collapses to 0). */
+		uint r_ch = (r * 7u) / 10u;
+		uint g_ch = (g * 7u) / 10u;
+		uint b_ch = (b * 7u) / 10u;
+		scanline_lut[p] = (uint8_t)((r_ch << 4) | (g_ch << 2) | b_ch);
+
+		/* Mode 2: ~70% luma, then scale RGB to keep ratios (green-weighted). */
+		uint y = 2u * r + 5u * g + b; /* 0..24 */
+		uint r_l = 0, g_l = 0, b_l = 0;
+		if (y != 0u) {
+			uint y2 = (y * 7u) / 10u;
+			r_l = (r * y2 + y / 2u) / y;
+			g_l = (g * y2 + y / 2u) / y;
+			b_l = (b * y2 + y / 2u) / y;
+			if (r_l > 3u) r_l = 3u;
+			if (g_l > 3u) g_l = 3u;
+			if (b_l > 3u) b_l = 3u;
+		}
+		scanline_lut_luma[p] = (uint8_t)((r_l << 4) | (g_l << 2) | b_l);
 	}
 }
 
@@ -392,11 +409,13 @@ static void __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t 
 		for (uint i = 0; i < (uint)pixels_in_scanline; i++) {
 			dim_scanline[i] = scanline_lut[pix[i] & 0x3fu];
 		}
-	//} else if (mode == 2) {
-	//	blend_7030(dim_scanline, pix, pix_next, pixels_in_scanline);
 	} else if (mode == 2) {
-		memset(dim_scanline, 0x00, pixels_in_scanline);
+		for (uint i = 0; i < (uint)pixels_in_scanline; i++) {
+			dim_scanline[i] = scanline_lut_luma[pix[i] & 0x3fu];
+		}
 	} else if (mode == 3) {
+		memset(dim_scanline, 0x00, pixels_in_scanline);
+	} else if (mode == 4) {
 		memset(dim_scanline, 0x15, pixels_in_scanline);
 	} else {
 		memcpy(dim_scanline, pix, pixels_in_scanline);

@@ -1368,17 +1368,17 @@ void toggle_ntsc_pal_mode()
 static const char *scanline_mode_name(uint32_t mode)
 {
     switch (mode) {
-    case 1: return "70% black";
-    //case 2: return "70/30 lines";
-    case 2: return "black";
-    case 3: return "grey";
+    case 1: return "70% RGB";
+    case 2: return "70% luma";
+    case 3: return "black";
+    case 4: return "grey";
     default: return "off";
     }
 }
 
 static void cycle_scanlines(void)
 {
-    current_config.scanlines = (current_config.scanlines + 1u) % 4u;
+    current_config.scanlines = (current_config.scanlines + 1u) % 5u;
     dvi_set_scanline(&dvi0, current_config.scanlines);
     printf("%s: scanlines %s\n", __func__, scanline_mode_name(current_config.scanlines));
     scanline_cfg_dirty = true;
