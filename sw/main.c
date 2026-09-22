@@ -1369,16 +1369,16 @@ static const char *scanline_mode_name(uint32_t mode)
 {
     switch (mode) {
     case 1: return "70% black";
-    case 2: return "70/30 lines";
-    case 3: return "black";
-    case 4: return "grey";
+    //case 2: return "70/30 lines";
+    case 2: return "black";
+    case 3: return "grey";
     default: return "off";
     }
 }
 
 static void cycle_scanlines(void)
 {
-    current_config.scanlines = (current_config.scanlines + 1u) % 5u;
+    current_config.scanlines = (current_config.scanlines + 1u) % 4u;
     dvi_set_scanline(&dvi0, current_config.scanlines);
     printf("%s: scanlines %s\n", __func__, scanline_mode_name(current_config.scanlines));
     scanline_cfg_dirty = true;
@@ -1998,14 +1998,23 @@ static void core0_persist_config_if_due(uint32_t now)
 	}
 
 	printf("persist: pause dvi for save\n");
+	__dmb();
 	dvi_pause_req = 1;
+	__dmb();
 
 	uint32_t t0 = time_us_32();
 	while (dvi_pause_req != 2) {
 		dvi_poll_dim_encode();
-		if ((uint32_t)(time_us_32() - t0) > 500000u) {
-			printf("persist: pause ack timeout\n");
-			dvi_pause_req = 0;
+		if ((uint32_t)(time_us_32() - t0) > 1000000u) {
+			printf("persist: pause ack timeout (req=%lu)\n",
+				(unsigned long)dvi_pause_req);
+			/* If core1 already stopped (2), release it; else cancel request. */
+			if (dvi_pause_req == 2) {
+				dvi_pause_req = 3;
+			} else {
+				dvi_pause_req = 0;
+			}
+			__dmb();
 			backoff_until = time_us_32() + 1000000u;
 			return;
 		}
@@ -2016,14 +2025,17 @@ static void core0_persist_config_if_due(uint32_t now)
 	(void)save_config_dvi_paused();
 
 	printf("persist: resume dvi\n");
+	__dmb();
 	dvi_pause_req = 3;
+	__dmb();
 
 	t0 = time_us_32();
 	while (dvi_pause_req != 0) {
 		dvi_poll_dim_encode();
-		if ((uint32_t)(time_us_32() - t0) > 500000u) {
+		if ((uint32_t)(time_us_32() - t0) > 1000000u) {
 			printf("persist: resume timeout\n");
 			dvi_pause_req = 0;
+			__dmb();
 			break;
 		}
 		tight_loop_contents();
