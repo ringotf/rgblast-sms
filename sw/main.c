@@ -302,8 +302,6 @@ static const uint32_t audio_buffer_addr = (uint32_t)audio_buffer;
 
 
 static volatile bool scanline_cfg_dirty;
-volatile bool core1_exit_req;
-volatile bool core1_exited;
 static bool core1_dvi_inited;
 static uint32_t scanline_cfg_dirty_at;
 
@@ -584,17 +582,11 @@ void config_audio(void)
 //
 //secondary dvi output loop
 //
-void core1_main() 
+void core1_main()
 {
 	printf("%s start\n", __func__);
 
-    //allow the other core to take over if the flash becomes active
-    //flash_safe_execute_core_init(); //this breaks audio right now - this core doesnt need to do anything in flash though... right??
-	
 	if (!core1_dvi_inited) {
-		//
-		//DVI INIT (once — dma_claim panics if we re-init)
-		//
 		dvi0.timing = &DVI_TIMING;
 		dvi0.ser_cfg = pico_sms_rgb_conf;
 		dvi0.vertical_repeat = DVI_VERTICAL_REPEAT_DEFAULT;
@@ -609,28 +601,16 @@ void core1_main()
 		dvi_get_blank_settings(&dvi0)->bottom = 0;
 		dvi_audio_sample_buffer_set(&dvi0, dvi_audio_buffer, DVI_AUDIO_BUFFER_SIZE);
 		dvi_set_audio_freq(&dvi0, AUDIO_SAMPLE_RATE, DVI_AUDIO_CTS, 6272);
-
-		// ADC + fill timer setup on this core; fill IRQ still runs on core0 (default pool).
 		config_audio();
-
+		dvi_register_irqs_this_core(&dvi0, DVI_DMA_IRQ);
 		core1_dvi_inited = true;
 	}
-	/* Re-bind DMA IRQs each launch (unregistered on exit). */
+
 	dvi0.vertical_repeat = 1;
-	dvi_register_irqs_this_core(&dvi0, DVI_DMA_IRQ);
 	dvi_set_scanline(&dvi0, current_config.scanlines);
 
 	while (true) {
-		
-		if (core1_exit_req) {
-			break;
-		}
-
-		// Wait for HDMI sink (HPD high). Divider holds the pin low when unplugged.
 		while (!gpio_get(HPD_PIN)) {
-			if (core1_exit_req) {
-				goto core1_exit;
-			}
 			tight_loop_contents();
 		}
 		sleep_ms(50);
@@ -645,14 +625,8 @@ void core1_main()
 		dvi_scanbuf_main_12bpp_noqueue_sms(&dvi0, IMAGE_DATA);
 		dvi_stop(&dvi0);
 	}
-
-core1_exit:
-	dvi_unregister_irqs_this_core(&dvi0, DVI_DMA_IRQ);
-	__dmb();
-	
-	printf("%s end\n", __func__);
-	core1_exited = true;
 }
+
 
 
 /*
@@ -2008,7 +1982,7 @@ static void core0_service_led(uint32_t now)
 	}
 }
 
-/* Ask core1 to exit cleanly (it recycles TMDS), save, relaunch. Keep dim encode alive while waiting. */
+/* Pause DVI at a frame boundary, save flash, resume — core1 stays running. */
 static void core0_persist_config_if_due(uint32_t now)
 {
 	static uint32_t backoff_until;
@@ -2023,36 +1997,38 @@ static void core0_persist_config_if_due(uint32_t now)
 		return;
 	}
 
-	printf("persist: stopping core1 to save config\n");
-
-	core1_exited = false;
-	__dmb();
-	core1_exit_req = true;
+	printf("persist: pause dvi for save\n");
+	dvi_pause_req = 1;
 
 	uint32_t t0 = time_us_32();
-	while (!core1_exited) {
-		//dvi_poll_dim_encode();
-		//core0_service_led(time_us_32());
-		if ((uint32_t)(time_us_32() - t0) > 200000u) {
-			printf("persist: core1 exit timeout - skip save this round\n");
-			core1_exit_req = false;
+	while (dvi_pause_req != 2) {
+		dvi_poll_dim_encode();
+		if ((uint32_t)(time_us_32() - t0) > 500000u) {
+			printf("persist: pause ack timeout\n");
+			dvi_pause_req = 0;
 			backoff_until = time_us_32() + 1000000u;
 			return;
 		}
 		tight_loop_contents();
 	}
 
-	
-	core1_exit_req = false;
-	__dmb();
 	scanline_cfg_dirty = false;
 	(void)save_config_dvi_paused();
 
-	printf("persist: relaunching core1\n");
-	core1_exited = false;
-	__dmb();
-	multicore_reset_core1();
-	multicore_launch_core1(core1_main);
+	printf("persist: resume dvi\n");
+	dvi_pause_req = 3;
+
+	t0 = time_us_32();
+	while (dvi_pause_req != 0) {
+		dvi_poll_dim_encode();
+		if ((uint32_t)(time_us_32() - t0) > 500000u) {
+			printf("persist: resume timeout\n");
+			dvi_pause_req = 0;
+			break;
+		}
+		tight_loop_contents();
+	}
+
 	backoff_until = time_us_32() + 500000u;
 }
 

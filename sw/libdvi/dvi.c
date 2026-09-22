@@ -310,7 +310,6 @@ static volatile uint32_t dim_job_pending;
 static volatile uint32_t dim_job_done;
 static volatile uint32_t dim_job_id;
 volatile uint32_t dvi_pause_req;
-extern volatile bool core1_exit_req;
 
 
 static void scanline_lut_init(void)
@@ -378,9 +377,6 @@ static void blend_7030(uint8_t *dst, const uint8_t *a, const uint8_t *b, uint n)
 
 static void __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t *pix, const uint8_t *pix_next)
 {
-	if (core1_exit_req) {
-		return;
-	}
 	uint32_t mode = inst->scanline_mode;
 	if (boot_logo_is_active()) {
 		memcpy(dim_scanline, pix, pixels_in_scanline);
@@ -404,20 +400,10 @@ static void __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t 
 	dim_job_pending = 1;
 
 	uint32_t *bright = dvi_encode_rgb222_line(inst, (const uint32_t *)pix);
-	if (core1_exit_req) {
-		queue_add_blocking_u32(&inst->q_tmds_free, &bright);
-		return;
-	}
 	queue_add_blocking_u32(&inst->q_tmds_valid, &bright);
 
 	uint32_t t0 = time_us_32();
 	while (!dim_job_done) {
-		if (core1_exit_req) {
-			dim_job_id++;
-			__dmb();
-			dim_job_pending = 0;
-			return;
-		}
 		if ((uint32_t)(time_us_32() - t0) > 250u) {
 			dim_job_id++;
 			__dmb();
@@ -426,9 +412,6 @@ static void __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t 
 			break;
 		}
 		tight_loop_contents();
-	}
-	if (core1_exit_req) {
-		return;
 	}
 	queue_add_blocking_u32(&inst->q_tmds_valid, &dim_tmdsbuf);
 }
@@ -542,20 +525,27 @@ void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_gg)(struct dvi_inst *inst, uint16
 }
 */
 // FB: 320×240 RGB222, one byte per pixel (map SM autopush 6, DMA_SIZE_8).
-void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_sms)(struct dvi_inst *inst, uint8_t *scanbuf1) 
+void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_sms)(struct dvi_inst *inst, uint8_t *scanbuf1)
 {
 	uint16_t y = 3; /* dvi_sms_prefill already queued lines 0..2 */
 	uint8_t *curr_framebuffer = scanbuf1;
-
 	uint8_t hpd_lost = 0;
-
 	const uint16_t src_lines = sms_pixel_height;
 
 	while (1) {
-		if (core1_exit_req) {
-			//dvi_stop(inst);
-			//dvi_recycle_tmds_buffers(inst);
-			return;
+		/* Frame boundary: pause DVI so core0 can write flash without leaking TMDS bufs. */
+		if (y == 0 && dvi_pause_req == 1) {
+			dvi_stop(inst);
+			dvi_recycle_tmds_buffers(inst);
+			dvi_pause_req = 2;
+			while (dvi_pause_req != 3) {
+				tight_loop_contents();
+			}
+			dvi_sms_prefill(inst, curr_framebuffer, 3);
+			dvi_start(inst);
+			dvi_pause_req = 0;
+			y = 3;
+			continue;
 		}
 
 		uint8_t *line = curr_framebuffer +
