@@ -4875,24 +4875,6 @@
 				)
 			)
 			(pin passive line
-				(at -10.16 -20.32 0)
-				(length 2.54)
-				(name "N/C"
-					(effects
-						(font
-							(size 1.27 1.27)
-						)
-					)
-				)
-				(number "20"
-					(effects
-						(font
-							(size 1.27 1.27)
-						)
-					)
-				)
-			)
-			(pin passive line
 				(at 7.62 -27.94 90)
 				(length 2.54)
 				(name "SH"
