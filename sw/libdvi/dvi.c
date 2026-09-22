@@ -310,6 +310,8 @@ static volatile uint32_t dim_job_pending;
 static volatile uint32_t dim_job_done;
 static volatile uint32_t dim_job_id;
 volatile uint32_t dvi_pause_req;
+extern volatile bool core1_exit_req;
+
 
 static void scanline_lut_init(void)
 {
@@ -321,18 +323,6 @@ static void scanline_lut_init(void)
 		g = (g * 7u) / 10u;
 		b = (b * 7u) / 10u;
 		scanline_lut[p] = (uint8_t)((r << 4) | (g << 2) | b);
-	}
-}
-
-static void __dvi_func(blend_7030)(uint8_t *dst, const uint8_t *a, const uint8_t *b, uint n)
-{
-	for (uint i = 0; i < n; i++) {
-		uint pa = a[i];
-		uint pb = b ? b[i] : 0u;
-		uint r = (((pa >> 4) & 3u) * 7u + ((pb >> 4) & 3u) * 3u) / 10u;
-		uint g = (((pa >> 2) & 3u) * 7u + ((pb >> 2) & 3u) * 3u) / 10u;
-		uint bl = ((pa & 3u) * 7u + (pb & 3u) * 3u) / 10u;
-		dst[i] = (uint8_t)((r << 4) | (g << 2) | bl);
 	}
 }
 
@@ -358,14 +348,14 @@ static void dvi_recycle_tmds_buffers(struct dvi_inst *inst)
 {
 	uint32_t *buf;
 	while (queue_try_remove_u32(&inst->q_tmds_valid, &buf)) {
-		queue_try_add_u32(&inst->q_tmds_free, &buf);
+		queue_add_blocking_u32(&inst->q_tmds_free, &buf);
 	}
 	if (inst->tmds_buf_release[0]) {
-		queue_try_add_u32(&inst->q_tmds_free, &inst->tmds_buf_release[0]);
+		queue_add_blocking_u32(&inst->q_tmds_free, &inst->tmds_buf_release[0]);
 		inst->tmds_buf_release[0] = NULL;
 	}
 	if (inst->tmds_buf_release[1]) {
-		queue_try_add_u32(&inst->q_tmds_free, &inst->tmds_buf_release[1]);
+		queue_add_blocking_u32(&inst->q_tmds_free, &inst->tmds_buf_release[1]);
 		inst->tmds_buf_release[1] = NULL;
 	}
 	dim_job_id++;
@@ -373,11 +363,37 @@ static void dvi_recycle_tmds_buffers(struct dvi_inst *inst)
 	dim_job_done = 0;
 }
 
-static void __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t *pix, const uint8_t *pix_next, uint16_t vis_y)
+
+static void blend_7030(uint8_t *dst, const uint8_t *a, const uint8_t *b, uint n)
 {
-	(void)vis_y;
-	if (inst->scanline_mode) {
+	for (uint i = 0; i < n; i++) {
+		uint pa = a[i];
+		uint pb = b ? b[i] : 0u;
+		uint r = (((pa >> 4) & 3u) * 7u + ((pb >> 4) & 3u) * 3u) / 10u;
+		uint g = (((pa >> 2) & 3u) * 7u + ((pb >> 2) & 3u) * 3u) / 10u;
+		uint bl = ((pa & 3u) * 7u + (pb & 3u) * 3u) / 10u;
+		dst[i] = (uint8_t)((r << 4) | (g << 2) | bl);
+	}
+}
+
+static void __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t *pix, const uint8_t *pix_next)
+{
+	if (core1_exit_req) {
+		return;
+	}
+	uint32_t mode = inst->scanline_mode;
+	if (boot_logo_is_active()) {
+		memcpy(dim_scanline, pix, pixels_in_scanline);
+	} else if (mode == 1) {
+		for (uint i = 0; i < (uint)pixels_in_scanline; i++) {
+			dim_scanline[i] = scanline_lut[pix[i] & 0x3fu];
+		}
+	} else if (mode == 2) {
 		blend_7030(dim_scanline, pix, pix_next, pixels_in_scanline);
+	} else if (mode == 3) {
+		memset(dim_scanline, 0x00, pixels_in_scanline);
+	} else if (mode == 4) {
+		memset(dim_scanline, 0x15, pixels_in_scanline);
 	} else {
 		memcpy(dim_scanline, pix, pixels_in_scanline);
 	}
@@ -388,10 +404,20 @@ static void __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t 
 	dim_job_pending = 1;
 
 	uint32_t *bright = dvi_encode_rgb222_line(inst, (const uint32_t *)pix);
+	if (core1_exit_req) {
+		queue_add_blocking_u32(&inst->q_tmds_free, &bright);
+		return;
+	}
 	queue_add_blocking_u32(&inst->q_tmds_valid, &bright);
 
 	uint32_t t0 = time_us_32();
 	while (!dim_job_done) {
+		if (core1_exit_req) {
+			dim_job_id++;
+			__dmb();
+			dim_job_pending = 0;
+			return;
+		}
 		if ((uint32_t)(time_us_32() - t0) > 250u) {
 			dim_job_id++;
 			__dmb();
@@ -400,6 +426,9 @@ static void __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t 
 			break;
 		}
 		tight_loop_contents();
+	}
+	if (core1_exit_req) {
+		return;
 	}
 	queue_add_blocking_u32(&inst->q_tmds_valid, &dim_tmdsbuf);
 }
@@ -411,7 +440,12 @@ void dvi_sms_prefill(struct dvi_inst *inst, uint8_t *fb, uint n_lines)
 		const uint8_t *pix_next = (y + 1u < (uint)sms_pixel_height)
 			? fb + (y + 1u) * (uint)pixels_in_scanline
 			: NULL;
-		dvi_sms_queue_line(inst, pix, pix_next, (uint16_t)y);
+		if (boot_logo_is_active()) {
+			memcpy(empty_scanline, pix, pixels_in_scanline);
+			boot_logo_composite_scanline(empty_scanline, (uint16_t)y, sms_pixel_width);
+			pix = empty_scanline;
+		}
+		dvi_sms_queue_line(inst, pix, pix_next);
 	}
 }
 /*
@@ -518,28 +552,25 @@ void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_sms)(struct dvi_inst *inst, uint8
 	const uint16_t src_lines = sms_pixel_height;
 
 	while (1) {
-		if (y == 0 && dvi_pause_req == 1) {
-			irq_set_enabled(DMA_IRQ_0, false);
-			dvi_stop(inst);
-			dvi_recycle_tmds_buffers(inst);
-			dvi_pause_req = 2;
-			while (dvi_pause_req != 3) {
-				tight_loop_contents();
-			}
-			dvi_sms_prefill(inst, curr_framebuffer, 3);
-			irq_set_enabled(DMA_IRQ_0, true);
-			dvi_start(inst);
-			dvi_pause_req = 0;
-			y = 3;
-			continue;
+		if (core1_exit_req) {
+			//dvi_stop(inst);
+			//dvi_recycle_tmds_buffers(inst);
+			return;
 		}
 
 		uint8_t *line = curr_framebuffer +
 			(uint32_t)y * (uint32_t)pixels_in_scanline;
+		const uint8_t *pix = line;
 		const uint8_t *pix_next = ((uint32_t)y + 1u < (uint32_t)src_lines)
 			? curr_framebuffer + ((uint32_t)y + 1u) * (uint32_t)pixels_in_scanline
 			: NULL;
-		dvi_sms_queue_line(inst, line, pix_next, y);
+		if (boot_logo_is_active()) {
+			memcpy(empty_scanline, line, pixels_in_scanline);
+			boot_logo_composite_scanline(empty_scanline, y, sms_pixel_width);
+			pix = empty_scanline;
+		}
+
+		dvi_sms_queue_line(inst, pix, pix_next);
 
 		++y;
 		if (y == src_lines) {

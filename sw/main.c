@@ -93,18 +93,18 @@ void process_logs(void) {
 
 #define IMAGE_SIZE_PIXELS (pixels_in_scanline * scanlines_in_active_area)
 #define IMAGE_SIZE_BYTES  IMAGE_SIZE_PIXELS
-// One DMA word per channel sample (R,G,B) from capture → map TX.
+// One DMA word per channel sample (R,G,B) from capture â†’ map TX.
 #define CAPTURE_SAMPLES_PER_FRAME (IMAGE_SIZE_PIXELS * 3u)
 
 PIO vidPIO = pio0;
-// Map on pio1 SM0 (DVI serialiser uses pio1 SM1–3 @ IM origin 0; map @ origin 2).
+// Map on pio1 SM0 (DVI serialiser uses pio1 SM1â€“3 @ IM origin 0; map @ origin 2).
 // Frees pio0 IM so vsync can raise irq 1 for V-locked DMA frame arm.
 PIO mapPIO = pio1;
 uint sm_vsync = 0;
 //uint sm_hsync = 1;
 // Line+pixel merged into sm_read (was sm_read line + sm_read_pixel).
 uint sm_read = 1;
-// 3→2 map SM: capture RX --DMA--> map TX; map RX --DMA--> FB.
+// 3â†’2 map SM: capture RX --DMA--> map TX; map RX --DMA--> FB.
 //uint sm_map = 2; // old: map on vidPIO/pio0 when 12+9+11 fit one PIO
 uint sm_map = 0;
 //uint sm_read_line = 2;
@@ -134,7 +134,7 @@ static inline void fb_set_pix6(uint8_t *fb, uint32_t pixel_index, uint8_t pix6) 
 	fb[pixel_index] = pix6 & 0x3fu;
 }
 
-// --- previous 3×9 therm pack helpers (undo) ---
+// --- previous 3Ã—9 therm pack helpers (undo) ---
 // static inline uint32_t fb_therm_shift(uint32_t phase /*0..2*/) {
 // 	return 18u - phase * 9u;
 // }
@@ -145,11 +145,11 @@ static inline void fb_set_pix6(uint8_t *fb, uint32_t pixel_index, uint8_t pix6) 
 // 	fb[wi] = (fb[wi] & ~mask) | (((uint32_t)therm & 0x1ffu) << sh);
 // }
 
-// DMA: capture RX → map TX (one-shot/frame); map RX → FB (one-shot/frame).
+// DMA: capture RX â†’ map TX (one-shot/frame); map RX â†’ FB (one-shot/frame).
 // Rearmed on each accepted V (PIO irq 1), not by end-of-count chain.
 int dma_chan_map_in;
 //int dma_chan_map_in_reset; // old count-chain reloader
-int dma_chan_capture; // map RX → FB (name kept: “capture into framebuffer”)
+int dma_chan_capture; // map RX â†’ FB (name kept: â€œcapture into framebufferâ€)
 //int dma_chan_reset; // old write_addr chain reloader
 
 
@@ -164,7 +164,7 @@ bool frameReady;
 const uint SYNC_IN_PIN = 12; //25;
 // Analog CSYNC into the comparator (no longer ADC-sampled for calib).
 //const uint CSYNC_ANALOG_PIN = 27; // was ADC1; free for other use once unrouted
-// R/C-filtered PWM → comparator threshold for CSYNC slicing.
+// R/C-filtered PWM â†’ comparator threshold for CSYNC slicing.
 // GPIO7 = PWM slice 3B (shares slice with FLASH_THRESH_PWM_PIN_3 / GPIO6 = 3A).
 const uint CSYNC_THRESH_PWM_PIN = 23; //7;
 // Spare GPIO: PIO SET-pin pulse on each accepted V (scope for ~50 Hz PAL / ~60 Hz NTSC).
@@ -197,14 +197,14 @@ const uint PAUSE_PIN = 27; //6;
 //const uint SWITCH_DRAIN_PIN = 4;
 
 
-// Flash-ADC threshold PWMs (R/C filtered) — replace resistor ladder rungs.
+// Flash-ADC threshold PWMs (R/C filtered) â€” replace resistor ladder rungs.
 // V[i] = Vblack + (i+1)*FLASH_ADC_STEP_MV  for i = 0..2  (~200 mV steps in ~700 mV white).
 // Black pedestal is found digitally via GPIO0 on CSYNC-low porch (no ADC).
 // GPIO4/5 share PWM slice 2 (A/B); GPIO6 is slice 3A.
 const uint FLASH_THRESH_PWM_PIN_1 = 10; //9; //4; // black + 1*step
 const uint FLASH_THRESH_PWM_PIN_2 = 11; //8; //5; // black + 2*step
 const uint FLASH_THRESH_PWM_PIN_3 = 22; //10; //6; // black + 3*step
-// Lowest flash-ADC comparator output (thermometer bit 0) — used for black calib.
+// Lowest flash-ADC comparator output (thermometer bit 0) â€” used for black calib.
 const uint FLASH_ADC_BIT0_PIN = 5; //12; //0; // same as RED_ADC_IN_PIN base
 
 #define FLASH_ADC_NUM_THRESH 3
@@ -277,10 +277,10 @@ audio_sample_t dvi_audio_buffer[DVI_AUDIO_BUFFER_SIZE];
 #define AUDIO_CHANNEL_COUNT 1
 #define ADC_ROUND_ROBIN_MASK (1u << AUDIO_ADC_LEFT_INPUT)
 #endif
-// 256 samples was 512B ring; keep modest so heap can fit 2× TMDS (~7.7KB) after 16-bit FB.
+// 256 samples was 512B ring; keep modest so heap can fit 2Ã— TMDS (~7.7KB) after 16-bit FB.
 #define AUDIO_BUFFER_BITS 7
 #define AUDIO_BUFFER_SIZE (1 << AUDIO_BUFFER_BITS)
-// uint16 samples → ring wraps on byte address; must be power-of-2 bytes and naturally aligned.
+// uint16 samples â†’ ring wraps on byte address; must be power-of-2 bytes and naturally aligned.
 #define AUDIO_BUFFER_BYTES (AUDIO_BUFFER_SIZE * sizeof(uint16_t))
 #define AUDIO_DMA_RING_BITS (AUDIO_BUFFER_BITS + 1) // log2(AUDIO_BUFFER_BYTES)
 
@@ -288,7 +288,7 @@ audio_sample_t dvi_audio_buffer[DVI_AUDIO_BUFFER_SIZE];
 // (1<<n bytes). The buffer MUST be aligned to that size. A previous build used
 // aligned(1<<AUDIO_BUFFER_BITS)=256 while the ring was 512 bytes, so DMA wrote
 // into the 256 bytes *below* the buffer. With .time_critical.ram that stomped
-// executable code (including dvi_audio_timer_callback_dma) — a classic layout-
+// executable code (including dvi_audio_timer_callback_dma) â€” a classic layout-
 // sensitive Heisenbug that "went away" with stack guards / queue_init padding.
 _Static_assert((AUDIO_BUFFER_BYTES & (AUDIO_BUFFER_BYTES - 1)) == 0,
                "audio DMA ring size must be power of 2");
@@ -301,6 +301,11 @@ static uint16_t audio_buffer[AUDIO_BUFFER_SIZE]
 static const uint32_t audio_buffer_addr = (uint32_t)audio_buffer;
 
 
+static volatile bool scanline_cfg_dirty;
+volatile bool core1_exit_req;
+volatile bool core1_exited;
+static bool core1_dvi_inited;
+static uint32_t scanline_cfg_dirty_at;
 
 
 //
@@ -408,7 +413,7 @@ int adc_dma_chan_sample = -1;
 int adc_dma_chan_control = -1;
 
 // Digital CSYNC: HIGH = active video + back porch, LOW = H/V sync tip.
-// Black calib must sample the back porch (after H rises), not the sync tip —
+// Black calib must sample the back porch (after H rises), not the sync tip â€”
 // SMS RGB is ~0 V during the tip, which made rungs sit at 200 mV and the
 // picture clip to white.
 #define BLACK_REF_PORCH_SETTLE_US 2
@@ -416,11 +421,11 @@ int adc_dma_chan_control = -1;
 #define BLACK_REF_EDGE_TIMEOUT_US 200
 #define BLACK_REF_CALIB_DEFAULT_MV 200
 // Raise black (and thus all flash rungs) after digital always-0 finds the transition.
-// PWM→R/C open-loop voltage runs a bit low vs. the commanded duty, so the ladder sits
+// PWMâ†’R/C open-loop voltage runs a bit low vs. the commanded duty, so the ladder sits
 // under the real video levels unless we lift. Tune up if darks still crush; too high
 // reintroduces black noise. (Old ADC path used a signed fudge on black_mv; this is +lift.)
 #define BLACK_REF_LIFT_MV 100
-// PWM full-scale ≈ 3.3 V after R/C filter.
+// PWM full-scale â‰ˆ 3.3 V after R/C filter.
 #define PWM_REF_MV_FULL_SCALE 3300
 
 bool __not_in_flash_func(dvi_audio_timer_callback_dma)(struct repeating_timer *t)
@@ -465,7 +470,7 @@ bool __not_in_flash_func(dvi_audio_timer_callback_dma)(struct repeating_timer *t
 			uint16_t right_s = audio_buffer[(audio_read_pos + 1) % AUDIO_BUFFER_SIZE];
 			sample.channels[1] = (int16_t)right_s - (int16_t)audio_bias_midpoint;
 #else
-			// Right pin not confirmed yet — mirror left into both DVI channels.
+			// Right pin not confirmed yet â€” mirror left into both DVI channels.
 			sample.channels[1] = sample.channels[0];
 #endif
 			audio_read_pos = (uint16_t)((audio_read_pos + AUDIO_CHANNEL_COUNT) % AUDIO_BUFFER_SIZE);
@@ -492,7 +497,7 @@ bool __not_in_flash_func(adc_callback_test)(struct repeating_timer *t)
 
 // ADC capture + 1ms fill timer. Call from core1 after dvi audio ring is set up.
 // Uses the default alarm pool (core0) so the fill callback does not IRQ into libdvi encode.
-// No printf here — USB stdio is not multicore-safe.
+// No printf here â€” USB stdio is not multicore-safe.
 void config_audio(void)
 {
 	for (uint32_t i = 0; i < AUDIO_BUFFER_SIZE; i++) {
@@ -513,9 +518,9 @@ void config_audio(void)
 	adc_set_clkdiv(clk_div - 1.0f);
 	// DREQ when >= N samples in ADC FIFO (was 1). Higher N = fewer DMA wakeups and less
 	// bus contention with video capture. Continuous ADC DMA at thresh 1 was enough to stall
-	// the pixel SM RX path and drop irq ticks → intermittent ±1 px H shift; disabling
+	// the pixel SM RX path and drop irq ticks â†’ intermittent Â±1 px H shift; disabling
 	// dma_channel_start below made video rock-solid.
-	// ADC FIFO is 4 deep — use 4 so DREQ asserts when full and DMA can burst-drain.
+	// ADC FIFO is 4 deep â€” use 4 so DREQ asserts when full and DMA can burst-drain.
 	adc_fifo_setup(true, true, 4, false, false);
 
 	// RP2040: when two DMA channels are ready, the *lower channel number* wins.
@@ -568,7 +573,7 @@ void config_audio(void)
 
 	dma_channel_start(adc_dma_chan_control);
 
-	// Default alarm pool is on core0 (from early sleep_ms). Do not create a core1 pool —
+	// Default alarm pool is on core0 (from early sleep_ms). Do not create a core1 pool â€”
 	// soft-timer IRQs on the DVI encode core break libdvi.
 	add_repeating_timer_ms(1, dvi_audio_timer_callback_dma, NULL, &dvi_audio_timer);
 
@@ -581,40 +586,51 @@ void config_audio(void)
 //
 void core1_main() 
 {
+	printf("%s start\n", __func__);
+
     //allow the other core to take over if the flash becomes active
     //flash_safe_execute_core_init(); //this breaks audio right now - this core doesnt need to do anything in flash though... right??
 	
-	//
-	//DVI INIT
-	//
-	dvi0.timing = &DVI_TIMING;
-	dvi0.ser_cfg = pico_sms_rgb_conf;
-	dvi0.vertical_repeat = DVI_VERTICAL_REPEAT_DEFAULT;
-	dvi_init(&dvi0, next_striped_spin_lock_num(), next_striped_spin_lock_num());
-	
-	//DVI AUDIO
+	if (!core1_dvi_inited) {
+		//
+		//DVI INIT (once — dma_claim panics if we re-init)
+		//
+		dvi0.timing = &DVI_TIMING;
+		dvi0.ser_cfg = pico_sms_rgb_conf;
+		dvi0.vertical_repeat = DVI_VERTICAL_REPEAT_DEFAULT;
+		dvi_init(&dvi0, next_striped_spin_lock_num(), next_striped_spin_lock_num());
 
- 	for(uint32_t i = 0; i < DVI_AUDIO_BUFFER_SIZE; i++)
-	{
-		dvi_audio_buffer[i].channels[0] = 0;
-		dvi_audio_buffer[i].channels[1] = 0;
-	}		
+		for (uint32_t i = 0; i < DVI_AUDIO_BUFFER_SIZE; i++) {
+			dvi_audio_buffer[i].channels[0] = 0;
+			dvi_audio_buffer[i].channels[1] = 0;
+		}
 
-	dvi_get_blank_settings(&dvi0)->top = 0;
-	dvi_get_blank_settings(&dvi0)->bottom = 0;
-	dvi_audio_sample_buffer_set(&dvi0, dvi_audio_buffer, DVI_AUDIO_BUFFER_SIZE);
-	dvi_set_audio_freq(&dvi0, AUDIO_SAMPLE_RATE, DVI_AUDIO_CTS, 6272);
+		dvi_get_blank_settings(&dvi0)->top = 0;
+		dvi_get_blank_settings(&dvi0)->bottom = 0;
+		dvi_audio_sample_buffer_set(&dvi0, dvi_audio_buffer, DVI_AUDIO_BUFFER_SIZE);
+		dvi_set_audio_freq(&dvi0, AUDIO_SAMPLE_RATE, DVI_AUDIO_CTS, 6272);
 
-	// ADC + fill timer setup on this core; fill IRQ still runs on core0 (default pool).
-	config_audio();
+		// ADC + fill timer setup on this core; fill IRQ still runs on core0 (default pool).
+		config_audio();
 
+		core1_dvi_inited = true;
+	}
+	/* Re-bind DMA IRQs each launch (unregistered on exit). */
 	dvi0.vertical_repeat = 1;
-	dvi_set_scanline(&dvi0, current_config.scanlines);
 	dvi_register_irqs_this_core(&dvi0, DVI_DMA_IRQ);
+	dvi_set_scanline(&dvi0, current_config.scanlines);
 
 	while (true) {
+		
+		if (core1_exit_req) {
+			break;
+		}
+
 		// Wait for HDMI sink (HPD high). Divider holds the pin low when unplugged.
 		while (!gpio_get(HPD_PIN)) {
+			if (core1_exit_req) {
+				goto core1_exit;
+			}
 			tight_loop_contents();
 		}
 		sleep_ms(50);
@@ -630,7 +646,14 @@ void core1_main()
 		dvi_stop(&dvi0);
 	}
 
+core1_exit:
+	dvi_unregister_irqs_this_core(&dvi0, DVI_DMA_IRQ);
+	__dmb();
+	
+	printf("%s end\n", __func__);
+	core1_exited = true;
 }
+
 
 /*
 static inline void flash_adc_program_init(PIO pio, uint sm, uint offset, uint sampleInPin, uint bitsOutPin) {
@@ -712,8 +735,8 @@ static inline void pio_6bpp_color_read_program_init(PIO pio, uint sm, uint offse
     sm_config_set_in_pins(&c, startPin);
     pio_sm_set_consecutive_pindirs(pio, sm, startPin, countPins, false);
 
-    // Left-shift: one 3-bit thermo per channel. Autopush @3 → DMA → map SM.
-    // (Was autopush @27 packing 3×9 therm for core1 LUT.)
+    // Left-shift: one 3-bit thermo per channel. Autopush @3 â†’ DMA â†’ map SM.
+    // (Was autopush @27 packing 3Ã—9 therm for core1 LUT.)
     sm_config_set_in_shift(&c, false, true, 3);
 
     // SPDT mux on SET (3 consecutive GPIOs from SWITCH_R_PIN).
@@ -815,7 +838,7 @@ void config_pio()
 
     // PIO pixelReadPIO = pio1;
     offset_read_program = pio_add_program(vidPIO, &pio_6bpp_color_read_program);
-    // Map on pio1 @ .origin 2 (DVI serialiser takes pio1 IM 0–1 later on core1).
+    // Map on pio1 @ .origin 2 (DVI serialiser takes pio1 IM 0â€“1 later on core1).
     //offset_map_program = pio_add_program(vidPIO, &pio_therm_map_program);
     offset_map_program = pio_add_program(mapPIO, &pio_therm_map_program);
     
@@ -827,7 +850,7 @@ void config_pio()
         gpio_set_input_enabled(RGB_IN_START_PIN+i, true);
     }*/
 
-    // gpio / program inits first — pio_sm_init clears X/Y/ISR, so preloads must come *after*.
+    // gpio / program inits first â€” pio_sm_init clears X/Y/ISR, so preloads must come *after*.
     //pio_6bpp_color_read_pixel_program_init(vidPIO, sm_read_pixel, offset_read_pixel_program, RED_ADC_IN_PIN, ADC_PIN_COUNT);
     //pio_6bpp_color_read_line_program_init(vidPIO, sm_read_line, offset_read_line_program);
     //pio_6bpp_color_read_program_init(vidPIO, sm_read, offset_read_program, RED_ADC_IN_PIN); // old line-only
@@ -848,7 +871,7 @@ void config_pio()
     pio_sm_exec_wait_blocking(vidPIO, sm_vsync, pio_encode_mov(pio_y, pio_osr));
 
     // Capture SM: Y = pixels per line - 1 (mov x,y each line; was line SM only)
-    // Must preload while TX FIFO still exists (FJOIN_RX steals TX → put would hang).
+    // Must preload while TX FIFO still exists (FJOIN_RX steals TX â†’ put would hang).
     pio_sm_put_blocking(vidPIO, sm_read, pixels_in_scanline - 1);
     pio_sm_exec_wait_blocking(vidPIO, sm_read, pio_encode_pull(false, true));
     pio_sm_exec_wait_blocking(vidPIO, sm_read, pio_encode_mov(pio_y, pio_osr));
@@ -895,7 +918,7 @@ void claim_dma()
 	}
 
 	// DVI / audio claim later via claim_unused. Prefer low numbers for video (higher prio).
-	// Order: map_in (capture drain) first, then FB fill — lower ch # = higher bus prio.
+	// Order: map_in (capture drain) first, then FB fill â€” lower ch # = higher bus prio.
     dma_chan_map_in = dma_claim_unused_channel(true);
     //dma_chan_map_in_reset = dma_claim_unused_channel(true); // old count-chain reloader
     dma_chan_capture = dma_claim_unused_channel(true);
@@ -918,7 +941,7 @@ void config_dma()
     // TRANS_COUNT writes set RELOAD; reloaders re-triggered via al1/al2 aliases.
     // Do NOT use multi-word control transfers with address increment.
 
-    // --- Relay: capture RX → map TX ---
+    // --- Relay: capture RX â†’ map TX ---
     // PIO RX/TX FIFOs are always 32-bit entries (autopush@3 still pushes a full
     // word with data in the low bits). DMA_SIZE_8 would NOT match FIFO access.
     // Counts: CAPTURE_SAMPLES_PER_FRAME = pixels*3; FB bytes = pixels.
@@ -943,7 +966,7 @@ void config_dma()
     // dma_channel_config c_in_rst = dma_channel_get_default_config(dma_chan_map_in_reset);
     // ... writes al1_transfer_count_trig from map_in_transfer_count ...
 
-    // --- FB: map RX → IMAGE_DATA (8-bit pixels; each PIO FIFO pop is 32-bit with data in [5:0]) ---
+    // --- FB: map RX â†’ IMAGE_DATA (8-bit pixels; each PIO FIFO pop is 32-bit with data in [5:0]) ---
     dma_channel_config c = dma_channel_get_default_config(dma_chan_capture);
     channel_config_set_transfer_data_size(&c, DMA_SIZE_8);
     channel_config_set_read_increment(&c, false);
@@ -964,8 +987,8 @@ void config_dma()
     // dma_channel_config c_reset = ... al2_write_addr_trig from IMAGE_DATA_ADDRESS ...
 }
 
-// V-locked frame arm: accepted CSYNC V (vsync SM irq 1) → rebase DMA + clear pack state.
-// Must finish before first line samples (rest of V tip + first H ≈ tens of µs).
+// V-locked frame arm: accepted CSYNC V (vsync SM irq 1) â†’ rebase DMA + clear pack state.
+// Must finish before first line samples (rest of V tip + first H â‰ˆ tens of Âµs).
 static void __not_in_flash_func(frame_arm_isr)(void)
 {
     if (!pio_interrupt_get(vidPIO, 1)) {
@@ -987,7 +1010,7 @@ static void __not_in_flash_func(frame_arm_isr)(void)
     dma_channel_abort(dma_chan_map_in);
     dma_channel_abort(dma_chan_capture);
 
-    // Capture: clear partial autopush ISR; keep Y (pixels-1); PC → wait irq 0.
+    // Capture: clear partial autopush ISR; keep Y (pixels-1); PC â†’ wait irq 0.
     pio_sm_restart(vidPIO, sm_read);
     pio_sm_clear_fifos(vidPIO, sm_read);
     pio_sm_exec(vidPIO, sm_read, pio_encode_jmp(offset_read_program));
@@ -1010,7 +1033,7 @@ static void __not_in_flash_func(frame_arm_isr)(void)
 
 void frame_arm_irq_init(void)
 {
-    // irq set 1 in vsync_detector → pis_interrupt1 → PIO0_IRQ_0
+    // irq set 1 in vsync_detector â†’ pis_interrupt1 â†’ PIO0_IRQ_0
     pio_set_irq0_source_enabled(vidPIO, pis_interrupt1, true);
     irq_set_exclusive_handler(PIO0_IRQ_0, frame_arm_isr);
     irq_set_enabled(PIO0_IRQ_0, true);
@@ -1141,6 +1164,38 @@ bool save_config()
     restore_interrupts(ints);
     
 }
+/* Core1 already parked in RAM tight_loop (pause state 2). Do NOT use
+ * flash_safe_execute â€” core1 has no flash_safe_execute_core_init (breaks audio),
+ * and IRQs-disabled-around-flash_safe_execute fights lockout. */
+bool save_config_dvi_paused(void)
+{
+	Config *cfg = &current_config;
+	uint32_t erase_bytes = (sizeof(Config) + 4095) & ~4095UL;
+	static uint8_t page[FLASH_PAGE_SIZE];
+
+	printf("%s: Saving Config (dvi stopped)\n", __func__);
+
+	memset(page, 0xff, sizeof page);
+	memcpy(page, cfg, sizeof(*cfg));
+	
+	uint32_t ints = save_and_disable_interrupts();
+	flash_range_erase(FLASH_CONFIG_OFFSET, erase_bytes);
+	restore_interrupts(ints);
+	
+	printf("%s: Erased ok\n", __func__);
+
+	ints = save_and_disable_interrupts();
+	flash_range_program(FLASH_CONFIG_OFFSET, page, FLASH_PAGE_SIZE);
+	restore_interrupts(ints);
+	
+
+	printf("%s: Config Saved: scanlines=%u ntsc_pal_toggle=%u\n",
+				__func__,
+		(unsigned)cfg->scanlines,
+		(unsigned)cfg->ntsc_pal_toggle);
+	return true;
+}
+
 
 #ifdef VIDEO_MODE_NTSC
 bool current_ntsc = true;
@@ -1172,7 +1227,7 @@ void load_config()
         current_config.identifier = (uint32_t)CONFIG_IDENTIFIER;
         current_config.version = (uint32_t)CONFIG_VERSION;
         current_config.ntsc_pal_toggle = current_ntsc;
-        current_config.scanlines = 2;
+        current_config.scanlines = 1;
 
         sleep_ms(10);
         save_config();
@@ -1181,14 +1236,14 @@ void load_config()
 
     if (current_config.version == 0x01) {
         current_config.version = CONFIG_VERSION;
-        current_config.scanlines = 2;
+        current_config.scanlines = 1;
         printf("%s: Migrated config v1 -> v4, scanlines 70%%\n", __func__);
         save_config();
         return;
     }
 
     if (current_config.version == 0x02) {
-        /* v2: 0=off, 1=black, 2=grey → v4: 0=off, 1=70%, 2=70/30, 3=black, 4=grey */
+        /* v2: 0=off, 1=black, 2=grey â†’ v4: 0=off, 1=70%, 2=70/30, 3=black, 4=grey */
         if (current_config.scanlines == 1) {
             current_config.scanlines = 3;
         } else if (current_config.scanlines == 2) {
@@ -1202,7 +1257,7 @@ void load_config()
     }
 
     if (current_config.version == 0x03) {
-        /* v3: 0 off, 1 70%, 2 black, 3 grey → insert 70/30 at 2 */
+        /* v3: 0 off, 1 70%, 2 black, 3 grey â†’ insert 70/30 at 2 */
         if (current_config.scanlines >= 2u) {
             current_config.scanlines++;
         }
@@ -1219,14 +1274,14 @@ void load_config()
         current_config.identifier = (uint32_t)CONFIG_IDENTIFIER;
         current_config.version = (uint32_t)CONFIG_VERSION;
         current_config.ntsc_pal_toggle = current_ntsc;
-        current_config.scanlines = 2;
+        current_config.scanlines = 1;
         sleep_ms(10);
         save_config();
         return;
     }
 
     if (current_config.scanlines > 4u) {
-        current_config.scanlines = 2u;
+        current_config.scanlines = 1u;
     }
     printf("%s: Loaded Config: Id: %08X Version: %d\n ntsc_pal_toggle: %d scanlines: %d\n",
         __func__, current_config.identifier, current_config.version,
@@ -1270,7 +1325,7 @@ void pio_stop()
 	pio_sm_set_enabled(mapPIO, sm_map, false);
 
 	pio_clear_instruction_memory(vidPIO);
-	// Do not clear all of pio1 — DVI serialiser lives there. Only remove map.
+	// Do not clear all of pio1 â€” DVI serialiser lives there. Only remove map.
     
 	pio_interrupt_clear(vidPIO, 0);
 	pio_interrupt_clear(vidPIO, 1);
@@ -1301,8 +1356,6 @@ void pio_stop()
 
 
 
-static volatile bool scanline_cfg_dirty;
-static uint32_t scanline_cfg_dirty_at;
 
 void toggle_ntsc_pal_mode()
 {
@@ -1341,26 +1394,21 @@ void toggle_ntsc_pal_mode()
 static const char *scanline_mode_name(uint32_t mode)
 {
     switch (mode) {
+    case 1: return "70% black";
     case 2: return "70/30 lines";
+    case 3: return "black";
+    case 4: return "grey";
     default: return "off";
     }
 }
 
 static void cycle_scanlines(void)
 {
-    current_config.scanlines = current_config.scanlines ? 0u : 2u;
+    current_config.scanlines = (current_config.scanlines + 1u) % 5u;
     dvi_set_scanline(&dvi0, current_config.scanlines);
     printf("%s: scanlines %s\n", __func__, scanline_mode_name(current_config.scanlines));
     scanline_cfg_dirty = true;
     scanline_cfg_dirty_at = time_us_32();
-}
-
-static void poll_config_save(uint32_t now)
-{
-    if (scanline_cfg_dirty && (uint32_t)(now - scanline_cfg_dirty_at) > 500000u) {
-        scanline_cfg_dirty = false;
-        save_config();
-    }
 }
 
 #define PAUSE_DEBOUNCE_US    80000u
@@ -1374,7 +1422,7 @@ typedef enum {
     PAUSE_HELD,
 } pause_state_t;
 
-/* Short taps: 4 with <1s between each → NTSC/PAL. Hold 3s → cycle scanlines. */
+/* Short taps: 4 with <1s between each â†’ NTSC/PAL. Hold 3s â†’ cycle scanlines. */
 static void poll_pause_button(uint32_t now)
 {
     static pause_state_t state = PAUSE_IDLE;
@@ -1467,17 +1515,17 @@ static pwm_ref_t csync_thresh_pwm;
 // analog CSYNC sits well above this; noise with the console off does not.
 #define CSYNC_PWM_MIN_MV 500
 // Per-step R/C settle before scoring digital feedback.
-// Board is 10 kΩ + 1 µF (τ ≈ 10 ms). 400 µs was 0.04τ — analog node still
-// at the previous step. 20 ms ≈ 2τ so each sweep step is mostly settled.
-// Next spin: drop C to 100 nF and this can go back to ~1–2 ms.
+// Board is 10 kÎ© + 1 ÂµF (Ï„ â‰ˆ 10 ms). 400 Âµs was 0.04Ï„ â€” analog node still
+// at the previous step. 20 ms â‰ˆ 2Ï„ so each sweep step is mostly settled.
+// Next spin: drop C to 100 nF and this can go back to ~1â€“2 ms.
 #define PWM_REF_SETTLE_US 20000 //400
 // CSYNC activity: count edges over this window after settle.
 #define CSYNC_ACTIVITY_WINDOW_US 3000
-// Minimum falling edges in window to count as "active" (~15 kHz H → ~45 edges/3 ms).
+// Minimum falling edges in window to count as "active" (~15 kHz H â†’ ~45 edges/3 ms).
 #define CSYNC_ACTIVITY_MIN_EDGES 20
-// CSYNC PWM sweep step (wrap 1024). 32 counts ≈ 103 mV (8 is ~26 mV).
+// CSYNC PWM sweep step (wrap 1024). 32 counts â‰ˆ 103 mV (8 is ~26 mV).
 #define CSYNC_CALIB_PWM_STEP 32
-// Black: verify always-0 over this many H porches (~1–2 frames @ ~312 lines).
+// Black: verify always-0 over this many H porches (~1â€“2 frames @ ~312 lines).
 #define BLACK_CALIB_VERIFY_LINES 400
 // Coarse sweep uses fewer lines for speed; fine uses full verify.
 #define BLACK_CALIB_COARSE_LINES 64
@@ -1485,8 +1533,8 @@ static pwm_ref_t csync_thresh_pwm;
 // Coarse then fine sweep of lowest flash rung.
 #define BLACK_CALIB_PWM_STEP_COARSE 8
 #define BLACK_CALIB_PWM_STEP_FINE 1
-// 1 = binary search from wrap/2 ≈ 1.65 V (8 bisections → ~13 mV).
-// 0 = original low→high coarse (step 8) then 1-count fine.
+// 1 = binary search from wrap/2 â‰ˆ 1.65 V (8 bisections â†’ ~13 mV).
+// 0 = original lowâ†’high coarse (step 8) then 1-count fine.
 #ifndef BLACK_CALIB_BINSEARCH
 #define BLACK_CALIB_BINSEARCH 1
 #endif
@@ -1505,7 +1553,7 @@ static uint16_t clamp_pwm_level(uint32_t level)
 	return (uint16_t)level;
 }
 
-// Open-loop: millivolts (0..3300) → PWM compare level for wrap full-scale ≈ 3.3 V.
+// Open-loop: millivolts (0..3300) â†’ PWM compare level for wrap full-scale â‰ˆ 3.3 V.
 static uint16_t mv_to_pwm_level(uint32_t mv)
 {
 	if (mv > PWM_REF_MV_FULL_SCALE) {
@@ -1533,8 +1581,8 @@ static void set_pwm_ref(pwm_ref_t *ref, uint16_t level)
 }
 
 #if BLACK_CALIB_BINSEARCH
-// R/C leftover after t is ΔV * e^{-t/τ}, τ ≈ 10 ms (10 kΩ + 1 µF).
-// Binary jumps are large; 2τ is only enough for the old ~26 mV coarse step.
+// R/C leftover after t is Î”V * e^{-t/Ï„}, Ï„ â‰ˆ 10 ms (10 kÎ© + 1 ÂµF).
+// Binary jumps are large; 2Ï„ is only enough for the old ~26 mV coarse step.
 static uint32_t black_calib_settle_us(uint16_t from_level, uint16_t to_level)
 {
 	uint32_t d = (from_level > to_level) ? (from_level - to_level) : (to_level - from_level);
@@ -1542,10 +1590,10 @@ static uint32_t black_calib_settle_us(uint16_t from_level, uint16_t to_level)
 		return 0;
 	}
 	if (d >= 256) {
-		return 60000; // ~6τ, half-scale and up
+		return 60000; // ~6Ï„, half-scale and up
 	}
 	if (d >= 64) {
-		return 40000; // ~4τ
+		return 40000; // ~4Ï„
 	}
 	return PWM_REF_SETTLE_US;
 }
@@ -1584,7 +1632,7 @@ static bool wait_gpio_level_us(uint pin, bool want_high, uint32_t timeout_us)
 	return true;
 }
 
-// Falling edge on digital CSYNC: ensure we leave a high period, then catch high→low.
+// Falling edge on digital CSYNC: ensure we leave a high period, then catch highâ†’low.
 // (HIGH = active video, LOW = blanking/porch on this hardware.)
 static bool wait_csync_falling_edge(uint32_t timeout_us)
 {
@@ -1664,7 +1712,7 @@ static void calibrate_csync_threshold_digital(void)
 				best_edges = edges;
 			}
 		} else if (pwm_lo >= 0) {
-			// Left the activity band — no need to keep sweeping high.
+			// Left the activity band â€” no need to keep sweeping high.
 			break;
 		}
 	}
@@ -1672,16 +1720,16 @@ static void calibrate_csync_threshold_digital(void)
 	uint16_t chosen;
 	if (pwm_lo < 0 || pwm_hi < 0) {
 		chosen = mv_to_pwm_level(CSYNC_CALIB_DEFAULT_MV);
-		printf("%s: no CSYNC activity band — using default %u mV (pwm %u)\n",
+		printf("%s: no CSYNC activity band â€” using default %u mV (pwm %u)\n",
 		       __func__, (unsigned)CSYNC_CALIB_DEFAULT_MV, (unsigned)chosen);
 	} else {
-		// Third of the way from lo→hi (same bias as former ADC mid = min + range/4).
+		// Third of the way from loâ†’hi (same bias as former ADC mid = min + range/4).
 		uint32_t span = (uint32_t)(pwm_hi - pwm_lo);
 		chosen = clamp_pwm_level((uint32_t)pwm_lo + span / 4u);
 		if (chosen < csync_pwm_min) {
 			chosen = csync_pwm_min;
 		}
-		printf("%s: activity pwm_lo=%ld pwm_hi=%ld edges~%lu → pwm %u (~%u mV)\n",
+		printf("%s: activity pwm_lo=%ld pwm_hi=%ld edges~%lu â†’ pwm %u (~%u mV)\n",
 		       __func__, (long)pwm_lo, (long)pwm_hi, (unsigned long)best_edges,
 		       (unsigned)chosen, (unsigned)pwm_level_to_mv(chosen));
 	}
@@ -1710,7 +1758,7 @@ static bool flash_bit0_always_zero_on_porch(uint verify_lines)
 			continue;
 		}
 
-		// H rises after ~5 us; V stays low ~60 us — skip V.
+		// H rises after ~5 us; V stays low ~60 us â€” skip V.
 		if (!wait_gpio_level_us(SYNC_IN_PIN, true, BLACK_REF_H_HIGH_TIMEOUT_US)) {
 			lines_fail++;
 			continue;
@@ -1728,7 +1776,7 @@ static bool flash_bit0_always_zero_on_porch(uint verify_lines)
 				lines_fail++;
 				goto next_line;
 			}
-			// Any high fails always-0 — black screen would show noise.
+			// Any high fails always-0 â€” black screen would show noise.
 			if (gpio_get(FLASH_ADC_BIT0_PIN)) {
 				return false;
 			}
@@ -1757,7 +1805,7 @@ static void rgb_switches_select_green_for_calib(void)
 }
 
 // Digital black search: find lowest flash rung PWM where porch GPIO0 is always 0
-// over ~1–2 frames. Apply fixed 200 mV steps + margin into 0.7 V p-p envelope.
+// over ~1â€“2 frames. Apply fixed 200 mV steps + margin into 0.7 V p-p envelope.
 // Requires CSYNC threshold already calibrated and SYNC_IN working.
 // BLACK_CALIB_BINSEARCH: 1 = bisect from 1.65 V; 0 = coarse/fine sweep from 0.
 static void calibrate_flash_adc_thresholds_digital(void)
@@ -1778,11 +1826,11 @@ static void calibrate_flash_adc_thresholds_digital(void)
 	set_pwm_ref(&flash_thresh_pwm[1], pwm_wrap_target);
 	set_pwm_ref(&flash_thresh_pwm[2], pwm_wrap_target);
 
-	// bit0 already 0 at ~0 V means no video on the comparator — not black=0.
+	// bit0 already 0 at ~0 V means no video on the comparator â€” not black=0.
 	set_pwm_ref(&flash_thresh_pwm[0], (uint16_t)pwm_min_level);
 	busy_wait_us(PWM_REF_SETTLE_US);
 	if (flash_bit0_always_zero_on_porch(BLACK_CALIB_COARSE_LINES)) {
-		printf("%s: bit0 stuck 0 at pwm 0 — no video on comparator, using default\n",
+		printf("%s: bit0 stuck 0 at pwm 0 â€” no video on comparator, using default\n",
 		       __func__);
 		apply_flash_adc_ref_pwms_from_black_mv(BLACK_REF_CALIB_DEFAULT_MV + BLACK_REF_LIFT_MV);
 		sleep_ms(20);
@@ -1792,7 +1840,7 @@ static void calibrate_flash_adc_thresholds_digital(void)
 	int32_t found = -1;
 
 #if BLACK_CALIB_BINSEARCH
-	// Inclusive PWM window. First mid is wrap/2 → 1.65 V.
+	// Inclusive PWM window. First mid is wrap/2 â†’ 1.65 V.
 	uint32_t lo = (uint32_t)pwm_min_level;
 	uint32_t hi = (uint32_t)pwm_wrap_target;
 	uint16_t prev_lvl = (uint16_t)pwm_min_level;
@@ -1815,16 +1863,16 @@ static void calibrate_flash_adc_thresholds_digital(void)
 		       always0 ? 1u : 0u, (unsigned)lo, (unsigned)hi);
 
 		if (always0) {
-			// Threshold is at or above black — drop halfway.
+			// Threshold is at or above black â€” drop halfway.
 			hi = mid;
 			found = (int32_t)mid;
 		} else {
-			// Still seeing porch highs — climb halfway.
+			// Still seeing porch highs â€” climb halfway.
 			lo = mid + 1u;
 		}
 	}
 #else
-	// Coarse sweep low → high: first level where porch GPIO0 is always 0.
+	// Coarse sweep low â†’ high: first level where porch GPIO0 is always 0.
 	for (uint32_t lvl = pwm_min_level; lvl <= (uint32_t)pwm_wrap_target; lvl += BLACK_CALIB_PWM_STEP_COARSE) {
 		set_pwm_ref(&flash_thresh_pwm[0], (uint16_t)lvl);
 		busy_wait_us(PWM_REF_SETTLE_US);
@@ -1838,7 +1886,7 @@ static void calibrate_flash_adc_thresholds_digital(void)
 	}
 
 	if (found >= 0) {
-		// Fine search: step back one coarse step; full 1–2 frame always-0 verify.
+		// Fine search: step back one coarse step; full 1â€“2 frame always-0 verify.
 		uint32_t fine_start = (found > (int32_t)BLACK_CALIB_PWM_STEP_COARSE)
 		                      ? (uint32_t)found - BLACK_CALIB_PWM_STEP_COARSE
 		                      : (uint32_t)pwm_min_level;
@@ -1858,7 +1906,7 @@ static void calibrate_flash_adc_thresholds_digital(void)
 #endif
 
 	if (found < 0) {
-		printf("%s: never always-0 (noisy/hardware?) — default black %u mV\n",
+		printf("%s: never always-0 (noisy/hardware?) â€” default black %u mV\n",
 		       __func__, (unsigned)BLACK_REF_CALIB_DEFAULT_MV);
 		apply_flash_adc_ref_pwms_from_black_mv(BLACK_REF_CALIB_DEFAULT_MV + BLACK_REF_LIFT_MV);
 		sleep_ms(20);
@@ -1867,7 +1915,7 @@ static void calibrate_flash_adc_thresholds_digital(void)
 
 	// found = lowest first-rung PWM that keeps porch always-0 (just above black).
 	// apply_flash: thresh[k] = black_mv + (k+1)*STEP
-	// → thresh[0] = transition_mv + BLACK_REF_LIFT_MV  (lift compensates PWM R/C drop).
+	// â†’ thresh[0] = transition_mv + BLACK_REF_LIFT_MV  (lift compensates PWM R/C drop).
 	uint32_t transition_mv = pwm_level_to_mv((uint16_t)found);
 	uint32_t first_rung_mv = transition_mv + BLACK_REF_LIFT_MV;
 	uint32_t black_mv;
@@ -1877,7 +1925,7 @@ static void calibrate_flash_adc_thresholds_digital(void)
 		black_mv = 0;
 	}
 
-	printf("%s: always-0 pwm %ld (~%u mV); first_rung=%u mV lift=%u → black_mv=%u\n",
+	printf("%s: always-0 pwm %ld (~%u mV); first_rung=%u mV lift=%u â†’ black_mv=%u\n",
 	       __func__, (long)found, (unsigned)transition_mv,
 	       (unsigned)first_rung_mv, (unsigned)BLACK_REF_LIFT_MV, (unsigned)black_mv);
 
@@ -1886,9 +1934,9 @@ static void calibrate_flash_adc_thresholds_digital(void)
 }
 
 // Init all R/C-filtered PWM refs in one go:
-//   GPIO4/5/6 — flash-ADC thresholds (from black_mv)
-//   GPIO7     — CSYNC comparator threshold (from csync_mid_mv)
-// Slices: 4+5 → slice 2; 6+7 → slice 3.
+//   GPIO4/5/6 â€” flash-ADC thresholds (from black_mv)
+//   GPIO7     â€” CSYNC comparator threshold (from csync_mid_mv)
+// Slices: 4+5 â†’ slice 2; 6+7 â†’ slice 3.
 // Call with provisional values; digital calib re-applies after SYNC_IN is live.
 void config_ref_pwms(uint32_t csync_mid_mv, uint32_t black_mv)
 {
@@ -1943,6 +1991,73 @@ void config_ref_pwms(uint32_t csync_mid_mv, uint32_t black_mv)
 	sleep_ms(20);
 }
 
+
+static void core0_service_led(uint32_t now)
+{
+	static uint32_t led_next_us;
+	static bool led_inited;
+	static const uint32_t led_blink_us = 500u * 1000u;
+	if (!led_inited) {
+		led_next_us = now + led_blink_us;
+		led_inited = true;
+	}
+	if ((int32_t)(now - led_next_us) >= 0) {
+		frameReady = !frameReady;
+		gpio_put(LED_PIN, frameReady);
+		led_next_us = now + led_blink_us;
+	}
+}
+
+/* Ask core1 to exit cleanly (it recycles TMDS), save, relaunch. Keep dim encode alive while waiting. */
+static void core0_persist_config_if_due(uint32_t now)
+{
+	static uint32_t backoff_until;
+
+	if (!scanline_cfg_dirty) {
+		return;
+	}
+	if ((int32_t)(now - backoff_until) < 0) {
+		return;
+	}
+	if ((uint32_t)(now - scanline_cfg_dirty_at) <= 500000u) {
+		return;
+	}
+
+	printf("persist: stopping core1 to save config\n");
+
+	core1_exited = false;
+	__dmb();
+	core1_exit_req = true;
+
+	uint32_t t0 = time_us_32();
+	while (!core1_exited) {
+		//dvi_poll_dim_encode();
+		//core0_service_led(time_us_32());
+		if ((uint32_t)(time_us_32() - t0) > 200000u) {
+			printf("persist: core1 exit timeout - skip save this round\n");
+			core1_exit_req = false;
+			backoff_until = time_us_32() + 1000000u;
+			return;
+		}
+		tight_loop_contents();
+	}
+
+	
+	core1_exit_req = false;
+	__dmb();
+	scanline_cfg_dirty = false;
+	(void)save_config_dvi_paused();
+
+	printf("persist: relaunching core1\n");
+	core1_exited = false;
+	__dmb();
+	multicore_reset_core1();
+	multicore_launch_core1(core1_main);
+	backoff_until = time_us_32() + 500000u;
+}
+
+
+
 int main(void)
 {
 	gpio_init(LED_PIN);
@@ -1962,7 +2077,7 @@ int main(void)
 
 	sleep_ms(100);
 
-	// Hold pause at power-up → MSC storage (CDC + picotool reset + drive).
+	// Hold pause at power-up â†’ MSC storage (CDC + picotool reset + drive).
 	// Otherwise normal HDMI / CDC path (USB cable alone must not block DVI).
 	(void)flash_fat_detect_size();
 	gpio_init(PAUSE_PIN);
@@ -2131,17 +2246,17 @@ int main(void)
 		if (boot_logo_try_load_png(IMAGE_DATA, IMAGE_SIZE_BYTES)) {
 			printf("boot logo: custom logo.png loaded\n");
 		} else {
-			printf("boot logo: no valid logo.png — PETSCII badge\n");
+			printf("boot logo: no valid logo.png â€” PETSCII badge\n");
 		}
 		flash_fat_unmount();
 	} else {
-		printf("boot logo: FatFS mount failed — PETSCII badge\n");
+		printf("boot logo: FatFS mount failed â€” PETSCII badge\n");
 	}
-	printf("dvi scanlines: %s (hold pause 2s: off / 70-30 lines)\n",
+	printf("dvi scanlines: %s (hold pause 2s: off/70%%/70-30/black/grey)\n",
 		scanline_mode_name(current_config.scanlines));
 	fflush(stdout);
 
-	// Decode scratch clobbers IMAGE_DATA — restore test pattern before DMA.
+	// Decode scratch clobbers IMAGE_DATA â€” restore test pattern before DMA.
 	fill_framebuffer_with_test_pattern();
 
     // DMA arms on first accepted V (frame_arm_isr); logo is a DVI overlay.
@@ -2165,20 +2280,14 @@ int main(void)
 
 	frameReady = true;
 	gpio_put(LED_PIN, frameReady);
-	uint32_t led_blink_us = 500 * 1000;
-	uint32_t led_next_us = time_us_32() + led_blink_us;
 
 	while (1) {
-		dvi_poll_dim_encode();
-
 		uint32_t now = time_us_32();
-		if ((int32_t)(now - led_next_us) >= 0) {
-			frameReady = !frameReady;
-			gpio_put(LED_PIN, frameReady);
-			led_next_us = now + led_blink_us;
-		}
+		core0_service_led(now);
+		/* Keep encoding while core1 may still be in scanbuf (incl. during exit). */
+		dvi_poll_dim_encode();
 		poll_pause_button(now);
-		poll_config_save(now);
+		core0_persist_config_if_due(now);
 	}
 
     return 0;
