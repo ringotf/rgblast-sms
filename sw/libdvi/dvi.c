@@ -237,15 +237,39 @@ static inline void __dvi_func_x(_dvi_prepare_scanline_12bpp)(struct dvi_inst *in
 	queue_add_blocking_u32(&inst->q_tmds_valid, &tmdsbuf);
 }
 
+//
+//PICO GG LCD DVI Output
+//
+
+uint8_t empty_scanline[320] __attribute__((aligned(4)));
+static uint8_t dim_scanline[320] __attribute__((aligned(4)));
+static uint8_t scanline_lut[64];
+static uint8_t scanline_lut_luma[64];
+static struct dvi_inst *dim_job_inst;
+static uint32_t *dim_tmdsbuf;
+static volatile uint32_t dim_job_pending;
+static volatile uint32_t dim_job_done;
+static volatile uint32_t dim_job_id;
+volatile uint32_t dvi_pause_req;
+
+static void __dvi_func(dvi_encode_rgb222_into)(const uint32_t *scanbuf, uint32_t *tmdsbuf, uint pixwidth)
+{
+	uint words_per_channel = pixwidth / DVI_SYMBOLS_PER_WORD;
+	/* RGB222 always takes tmds_encode_loop_8bpp_leftshift (2-bit channels).
+	 * That stock loop scales the output end as n_pix<<3, so n_pix is half
+	 * the 8bpp non-shift count: 160 fills 320 TMDS words (640 doubled pixels).
+	 * pixwidth/2 overruns the buffer and misses the line deadline (red). */
+	uint n_pix = pixwidth / 4u;
+	tmds_encode_data_channel_8bpp(scanbuf, tmdsbuf + 0 * words_per_channel, n_pix, DVI_6BPP_BLUE_MSB,  DVI_6BPP_BLUE_LSB );
+	tmds_encode_data_channel_8bpp(scanbuf, tmdsbuf + 1 * words_per_channel, n_pix, DVI_6BPP_GREEN_MSB, DVI_6BPP_GREEN_LSB);
+	tmds_encode_data_channel_8bpp(scanbuf, tmdsbuf + 2 * words_per_channel, n_pix, DVI_6BPP_RED_MSB,   DVI_6BPP_RED_LSB  );
+}
+
 static uint32_t *__dvi_func(dvi_encode_rgb222_line)(struct dvi_inst *inst, const uint32_t *scanbuf)
 {
 	uint32_t *tmdsbuf = NULL;
 	queue_remove_blocking_u32(&inst->q_tmds_free, &tmdsbuf);
-	uint pixwidth = inst->timing->h_active_pixels;
-	uint words_per_channel = pixwidth / DVI_SYMBOLS_PER_WORD;
-	tmds_encode_data_channel_8bpp(scanbuf, tmdsbuf + 0 * words_per_channel, 160, DVI_6BPP_BLUE_MSB,  DVI_6BPP_BLUE_LSB );
-	tmds_encode_data_channel_8bpp(scanbuf, tmdsbuf + 1 * words_per_channel, 160, DVI_6BPP_GREEN_MSB, DVI_6BPP_GREEN_LSB);
-	tmds_encode_data_channel_8bpp(scanbuf, tmdsbuf + 2 * words_per_channel, 160, DVI_6BPP_RED_MSB,   DVI_6BPP_RED_LSB  );
+	dvi_encode_rgb222_into(scanbuf, tmdsbuf, inst->timing->h_active_pixels);
 	return tmdsbuf;
 }
 
@@ -297,20 +321,7 @@ void __dvi_func(dvi_scanbuf_main_12bpp)(struct dvi_inst *inst) {
 }
 
 
-//
-//PICO GG LCD DVI Output
-//
 
-uint8_t empty_scanline[320] __attribute__((aligned(4)));
-static uint8_t dim_scanline[320] __attribute__((aligned(4)));
-static uint8_t scanline_lut[64];
-static uint8_t scanline_lut_luma[64];
-static struct dvi_inst *dim_job_inst;
-static uint32_t *dim_tmdsbuf;
-static volatile uint32_t dim_job_pending;
-static volatile uint32_t dim_job_done;
-static volatile uint32_t dim_job_id;
-volatile uint32_t dvi_pause_req;
 
 
 static void scanline_lut_init(void)
@@ -437,13 +448,7 @@ static void __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t 
 		}
 		tight_loop_contents();
 	}
-	{
-		uint pixwidth = inst->timing->h_active_pixels;
-		uint words_per_channel = pixwidth / DVI_SYMBOLS_PER_WORD;
-		tmds_encode_data_channel_8bpp((const uint32_t *)pix, bright + 0 * words_per_channel, 160, DVI_6BPP_BLUE_MSB,  DVI_6BPP_BLUE_LSB );
-		tmds_encode_data_channel_8bpp((const uint32_t *)pix, bright + 1 * words_per_channel, 160, DVI_6BPP_GREEN_MSB, DVI_6BPP_GREEN_LSB);
-		tmds_encode_data_channel_8bpp((const uint32_t *)pix, bright + 2 * words_per_channel, 160, DVI_6BPP_RED_MSB,   DVI_6BPP_RED_LSB  );
-	}
+	dvi_encode_rgb222_into((const uint32_t *)pix, bright, inst->timing->h_active_pixels);
 	if (dvi_pause_req == 1) {
 		queue_try_add_u32(&inst->q_tmds_free, &bright);
 		dim_job_id++;
@@ -481,13 +486,7 @@ static void __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t 
 				}
 				tight_loop_contents();
 			}
-			{
-				uint pixwidth = inst->timing->h_active_pixels;
-				uint words_per_channel = pixwidth / DVI_SYMBOLS_PER_WORD;
-				tmds_encode_data_channel_8bpp((const uint32_t *)dim_scanline, tmdsbuf + 0 * words_per_channel, 160, DVI_6BPP_BLUE_MSB,  DVI_6BPP_BLUE_LSB );
-				tmds_encode_data_channel_8bpp((const uint32_t *)dim_scanline, tmdsbuf + 1 * words_per_channel, 160, DVI_6BPP_GREEN_MSB, DVI_6BPP_GREEN_LSB);
-				tmds_encode_data_channel_8bpp((const uint32_t *)dim_scanline, tmdsbuf + 2 * words_per_channel, 160, DVI_6BPP_RED_MSB,   DVI_6BPP_RED_LSB  );
-			}
+			dvi_encode_rgb222_into((const uint32_t *)dim_scanline, tmdsbuf, inst->timing->h_active_pixels);
 			dim_tmdsbuf = tmdsbuf;
 			break;
 		}
