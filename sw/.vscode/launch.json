@@ -24,7 +24,8 @@
                 "load \"${command:raspberry-pi-pico.launchTargetPath}\""
             ],
             "openOCDLaunchCommands": [
-                "adapter speed 5000"
+                "adapter speed 5000",
+                "reset_config srst_only connect_assert_srst"
             ]
         },
         {

@@ -237,7 +237,7 @@ foreach(_t ${project_name_ntsc} ${project_name_pal} ${project_name_pal60})
   target_link_libraries(${_t} ${COMMON_LIBRARIES} )
   pico_add_extra_outputs(${_t})
   pico_enable_stdio_usb(${_t} 1)
-  pico_enable_stdio_uart(${_t} 0)
+  pico_enable_stdio_uart(${_t} 1)
 
   # Own tusb_config.h + CDC (+ Reset) descriptors; disable pico_stdio_usb defaults.
   # Background tud_task + without-DTR: Windows serial monitors often skip DTR.

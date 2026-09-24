@@ -2082,6 +2082,8 @@ int main(void)
 	//stdio_init_all();
 	// Own TinyUSB stack (CDC + Reset). tusb already inited above.
 	stdio_usb_init();
+	/* DEBUG_TX/RX on GP0/GP1 - serial via probe without target USB. */
+	stdio_uart_init();
 
 
 	if (g_usb_msc_mode) 
