@@ -66,7 +66,7 @@ typedef struct {
     uint32_t identifier;
     uint32_t version;
     uint32_t ntsc_pal_toggle;
-    uint32_t scanlines; /* 0 off, 1 70% black, 2 70/30 lines, 3 black, 4 grey */
+    uint32_t scanlines; /* 0 off, 1 70% RGB, 2 70% luma, 3 black, 4 grey, 5 70% RGB12, 6 70% luma12 */
 } Config;
 
 extern Config current_config;

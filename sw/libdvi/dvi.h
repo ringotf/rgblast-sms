@@ -67,7 +67,7 @@ struct dvi_inst {
     int samples_per_line24;
     
     bool data_island_is_enabled;
-    volatile uint32_t scanline_mode; /* 0 off, 1 black, 2 grey */
+    volatile uint32_t scanline_mode; /* 0 off, 1-2 8bpp LUT, 3 black, 4 grey, 5-6 12bpp LUT */
     data_island_stream_t next_data_stream;
     audio_ring_t  audio_ring;
 
@@ -135,7 +135,7 @@ static inline void dvi_set_scanline(struct dvi_inst *inst, uint32_t mode) {
 }
 
 /* Core0: encode the dim LUT line. Call from a tight loop; nothing else. */
-void dvi_poll_dim_encode(void);
+void dvi_poll_dim_encode(uint8_t *scanbuf1);
 
 /* 0=run, 1=core0 wants pause, 2=core1 stopped, 3=core0 finished save */
 extern volatile uint32_t dvi_pause_req;

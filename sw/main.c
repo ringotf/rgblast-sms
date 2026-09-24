@@ -606,7 +606,7 @@ void core1_main()
 		core1_dvi_inited = true;
 	}
 
-	dvi0.vertical_repeat = 1;
+	dvi0.vertical_repeat = 1; /* hybrid 8bpp bright + 16bpp dim */
 	dvi_set_scanline(&dvi0, current_config.scanlines);
 
 	while (true) {
@@ -940,7 +940,7 @@ void config_dma()
     // dma_channel_config c_in_rst = dma_channel_get_default_config(dma_chan_map_in_reset);
     // ... writes al1_transfer_count_trig from map_in_transfer_count ...
 
-    // --- FB: map RX â†’ IMAGE_DATA (8-bit pixels; each PIO FIFO pop is 32-bit with data in [5:0]) ---
+    // --- FB: map RX -> IMAGE_DATA (8-bit pixels; each PIO FIFO pop is 32-bit with data in [5:0]) ---
     dma_channel_config c = dma_channel_get_default_config(dma_chan_capture);
     channel_config_set_transfer_data_size(&c, DMA_SIZE_8);
     channel_config_set_read_increment(&c, false);
@@ -1254,7 +1254,7 @@ void load_config()
         return;
     }
 
-    if (current_config.scanlines > 4u) {
+    if (current_config.scanlines > 6u) {
         current_config.scanlines = 1u;
     }
     printf("%s: Loaded Config: Id: %08X Version: %d\n ntsc_pal_toggle: %d scanlines: %d\n",
@@ -1372,13 +1372,15 @@ static const char *scanline_mode_name(uint32_t mode)
     case 2: return "70% luma";
     case 3: return "black";
     case 4: return "grey";
+    case 5: return "70% RGB12";
+    case 6: return "70% luma12";
     default: return "off";
     }
 }
 
 static void cycle_scanlines(void)
 {
-    current_config.scanlines = (current_config.scanlines + 1u) % 5u;
+    current_config.scanlines = (current_config.scanlines + 1u) % 7u;
     dvi_set_scanline(&dvi0, current_config.scanlines);
     printf("%s: scanlines %s\n", __func__, scanline_mode_name(current_config.scanlines));
     scanline_cfg_dirty = true;
@@ -2004,7 +2006,7 @@ static void core0_persist_config_if_due(uint32_t now)
 
 	uint32_t t0 = time_us_32();
 	while (dvi_pause_req != 2) {
-		dvi_poll_dim_encode();
+		dvi_poll_dim_encode(IMAGE_DATA);
 		if ((uint32_t)(time_us_32() - t0) > 1000000u) {
 			printf("persist: pause ack timeout (req=%lu)\n",
 				(unsigned long)dvi_pause_req);
@@ -2031,7 +2033,7 @@ static void core0_persist_config_if_due(uint32_t now)
 
 	t0 = time_us_32();
 	while (dvi_pause_req != 0) {
-		dvi_poll_dim_encode();
+		dvi_poll_dim_encode(IMAGE_DATA);
 		if ((uint32_t)(time_us_32() - t0) > 1000000u) {
 			printf("persist: resume timeout\n");
 			dvi_pause_req = 0;
@@ -2240,7 +2242,7 @@ int main(void)
 	} else {
 		printf("boot logo: FatFS mount failed â€” PETSCII badge\n");
 	}
-	printf("dvi scanlines: %s (hold pause 2s: off/70%%/70-30/black/grey)\n",
+printf("dvi scanlines: %s (hold pause: off/70%%/70-luma/black/grey/70%%-12/70%%-luma12)\n",
 		scanline_mode_name(current_config.scanlines));
 	fflush(stdout);
 
@@ -2273,7 +2275,7 @@ int main(void)
 		uint32_t now = time_us_32();
 		core0_service_led(now);
 		/* Keep encoding while core1 may still be in scanbuf (incl. during exit). */
-		dvi_poll_dim_encode();
+		dvi_poll_dim_encode(IMAGE_DATA);
 		poll_pause_button(now);
 		core0_persist_config_if_due(now);
 	}
