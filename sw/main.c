@@ -1383,6 +1383,7 @@ static void cycle_scanlines(void)
     current_config.scanlines = (current_config.scanlines + 1u) % 7u;
     dvi_set_scanline(&dvi0, current_config.scanlines);
     printf("%s: scanlines %s\n", __func__, scanline_mode_name(current_config.scanlines));
+    status_osd_show(scanline_mode_name(current_config.scanlines));
     scanline_cfg_dirty = true;
     scanline_cfg_dirty_at = time_us_32();
 }
@@ -2271,11 +2272,20 @@ printf("dvi scanlines: %s (hold pause: off/70%%/70-luma/black/grey/70%%-12/70%%-
 	frameReady = true;
 	gpio_put(LED_PIN, frameReady);
 
+	static bool boot_logo_was_active = false;
 	while (1) {
 		uint32_t now = time_us_32();
 		core0_service_led(now);
 		/* Keep encoding while core1 may still be in scanbuf (incl. during exit). */
 		dvi_poll_dim_encode(IMAGE_DATA);
+		/* After boot logo expires (incl. HPD re-arm), flash scanline mode OSD. */
+		{
+			bool logo = boot_logo_is_active();
+			if (boot_logo_was_active && !logo) {
+				status_osd_show(scanline_mode_name(current_config.scanlines));
+			}
+			boot_logo_was_active = logo;
+		}
 		poll_pause_button(now);
 		core0_persist_config_if_due(now);
 	}

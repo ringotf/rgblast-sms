@@ -12,6 +12,7 @@
 #include "ff.h"
 #include "pngle.h"
 #include "boot_logo.h"
+#include "hardware/sync.h"
 
 /* Declarations only — do not pull in calloc/free remaps into this TU. */
 void boot_logo_png_scratch_begin(void *base, size_t bytes);
@@ -36,6 +37,11 @@ static uint8_t boot_logo_h = BOOT_LOGO_BADGE_H;
 static bool boot_logo_custom = false;
 static volatile bool boot_logo_active = false;
 static uint32_t boot_logo_deadline_us = 0;
+
+static uint8_t status_badge[BOOT_LOGO_BADGE_H][BOOT_LOGO_BADGE_W];
+static volatile bool status_osd_active = false;
+static uint32_t status_osd_deadline_us = 0;
+static uint8_t (*logo_glyph_dst)[BOOT_LOGO_BADGE_W] = boot_logo_badge;
 
 /* --- bump allocator (used by pngle.c via -include boot_logo_png_alloc.h) --- */
 
@@ -222,25 +228,76 @@ static inline uint8_t rgb888_to_pix6(uint8_t r, uint8_t g, uint8_t b)
 
 static const uint8_t *petscii_glyph_rows(char c)
 {
+	/* Enough for boot "RGBlast SMS" and scanline OSD labels. */
 	static const uint8_t R[8] = { 0x7c, 0x66, 0x66, 0x7c, 0x6c, 0x66, 0x66, 0x00 };
 	static const uint8_t G[8] = { 0x3c, 0x66, 0x60, 0x6e, 0x66, 0x66, 0x3c, 0x00 };
 	static const uint8_t B[8] = { 0x7c, 0x66, 0x66, 0x7c, 0x66, 0x66, 0x7c, 0x00 };
 	static const uint8_t S[8] = { 0x3c, 0x66, 0x60, 0x3c, 0x06, 0x66, 0x3c, 0x00 };
 	static const uint8_t M[8] = { 0x63, 0x77, 0x7f, 0x6b, 0x63, 0x63, 0x63, 0x00 };
+	static const uint8_t O[8] = { 0x3c, 0x66, 0x66, 0x66, 0x66, 0x66, 0x3c, 0x00 };
+	static const uint8_t F[8] = { 0x7e, 0x60, 0x60, 0x7c, 0x60, 0x60, 0x60, 0x00 };
+	static const uint8_t L[8] = { 0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x7e, 0x00 };
+	static const uint8_t U[8] = { 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x3c, 0x00 };
+	static const uint8_t A[8] = { 0x18, 0x3c, 0x66, 0x66, 0x7e, 0x66, 0x66, 0x00 };
+	static const uint8_t C[8] = { 0x3c, 0x66, 0x60, 0x60, 0x60, 0x66, 0x3c, 0x00 };
+	static const uint8_t K[8] = { 0x66, 0x6c, 0x78, 0x70, 0x78, 0x6c, 0x66, 0x00 };
+	static const uint8_t E[8] = { 0x7e, 0x60, 0x60, 0x7c, 0x60, 0x60, 0x7e, 0x00 };
+	static const uint8_t Y[8] = { 0x66, 0x66, 0x66, 0x3c, 0x18, 0x18, 0x18, 0x00 };
+	static const uint8_t D0[8] = { 0x3c, 0x66, 0x6e, 0x76, 0x66, 0x66, 0x3c, 0x00 };
+	static const uint8_t D1[8] = { 0x18, 0x38, 0x18, 0x18, 0x18, 0x18, 0x3c, 0x00 };
+	static const uint8_t D2[8] = { 0x3c, 0x66, 0x06, 0x0c, 0x18, 0x30, 0x7e, 0x00 };
+	static const uint8_t D7[8] = { 0x7e, 0x06, 0x0c, 0x18, 0x18, 0x18, 0x18, 0x00 };
+	static const uint8_t PCT[8] = { 0x62, 0x66, 0x0c, 0x18, 0x30, 0x66, 0x46, 0x00 };
 	static const uint8_t la[8] = { 0x00, 0x00, 0x3c, 0x06, 0x3e, 0x66, 0x3e, 0x00 };
 	static const uint8_t ll[8] = { 0x38, 0x18, 0x18, 0x18, 0x18, 0x18, 0x3c, 0x00 };
 	static const uint8_t ls[8] = { 0x00, 0x00, 0x3c, 0x60, 0x3c, 0x06, 0x7c, 0x00 };
 	static const uint8_t lt[8] = { 0x18, 0x18, 0x7e, 0x18, 0x18, 0x18, 0x0e, 0x00 };
+	static const uint8_t lo[8] = { 0x00, 0x00, 0x3c, 0x66, 0x66, 0x66, 0x3c, 0x00 };
+	static const uint8_t lf[8] = { 0x1c, 0x30, 0x30, 0x7c, 0x30, 0x30, 0x30, 0x00 };
+	static const uint8_t lu[8] = { 0x00, 0x00, 0x66, 0x66, 0x66, 0x66, 0x3e, 0x00 };
+	static const uint8_t lm[8] = { 0x00, 0x00, 0x66, 0x7f, 0x7f, 0x6b, 0x63, 0x00 };
+	static const uint8_t lb[8] = { 0x60, 0x60, 0x7c, 0x66, 0x66, 0x66, 0x7c, 0x00 };
+	static const uint8_t lc[8] = { 0x00, 0x00, 0x3c, 0x60, 0x60, 0x60, 0x3c, 0x00 };
+	static const uint8_t lk[8] = { 0x60, 0x60, 0x6c, 0x78, 0x78, 0x6c, 0x66, 0x00 };
+	static const uint8_t lg[8] = { 0x00, 0x00, 0x3e, 0x66, 0x66, 0x3e, 0x06, 0x3c };
+	static const uint8_t lr[8] = { 0x00, 0x00, 0x6c, 0x76, 0x60, 0x60, 0x60, 0x00 };
+	static const uint8_t le[8] = { 0x00, 0x00, 0x3c, 0x66, 0x7e, 0x60, 0x3c, 0x00 };
+	static const uint8_t ly[8] = { 0x00, 0x00, 0x66, 0x66, 0x66, 0x3e, 0x06, 0x3c };
 	switch (c) {
 	case 'R': return R;
 	case 'G': return G;
 	case 'B': return B;
 	case 'S': return S;
 	case 'M': return M;
+	case 'O': return O;
+	case 'F': return F;
+	case 'L': return L;
+	case 'U': return U;
+	case 'A': return A;
+	case 'C': return C;
+	case 'K': return K;
+	case 'E': return E;
+	case 'Y': return Y;
+	case '0': return D0;
+	case '1': return D1;
+	case '2': return D2;
+	case '7': return D7;
+	case '%': return PCT;
 	case 'a': return la;
 	case 'l': return ll;
 	case 's': return ls;
 	case 't': return lt;
+	case 'o': return lo;
+	case 'f': return lf;
+	case 'u': return lu;
+	case 'm': return lm;
+	case 'b': return lb;
+	case 'c': return lc;
+	case 'k': return lk;
+	case 'g': return lg;
+	case 'r': return lr;
+	case 'e': return le;
+	case 'y': return ly;
 	default: return NULL;
 	}
 }
@@ -265,7 +322,7 @@ static void logo_draw_badge(void)
 	for (int y = 0; y < h; y++) {
 		for (int x = 0; x < w; x++) {
 			if (logo_outside_chamfer(x, y, w, h, c)) continue;
-			boot_logo_badge[y][x] = logo_outside_chamfer(x - 1, y - 1, w - 2, h - 2, c_in)
+			logo_glyph_dst[y][x] = logo_outside_chamfer(x - 1, y - 1, w - 2, h - 2, c_in)
 				? PIX6_LOGO_BORDER : PIX6_LOGO_BG;
 		}
 	}
@@ -287,7 +344,7 @@ static void logo_draw_char(int x0, int y0, char c, uint8_t pix6)
 					int x = x0 + col * scale + sx;
 					int y = y0 + row * scale + sy;
 					if (x >= 0 && y >= 0 && x < BOOT_LOGO_BADGE_W && y < BOOT_LOGO_BADGE_H) {
-						boot_logo_badge[y][x] = pix6;
+						logo_glyph_dst[y][x] = pix6;
 					}
 				}
 			}
@@ -306,6 +363,7 @@ static void logo_draw_string(int x0, int y0, const char *s, uint8_t pix6)
 
 static void logo_draw_procedural(void)
 {
+	logo_glyph_dst = boot_logo_badge;
 	memset(boot_logo_badge, BOOT_LOGO_TRANSPARENT, sizeof(boot_logo_badge));
 	boot_logo_w = BOOT_LOGO_BADGE_W;
 	boot_logo_h = BOOT_LOGO_BADGE_H;
@@ -635,3 +693,76 @@ void __not_in_flash_func(boot_logo_composite_scanline)(uint8_t *dst, uint16_t vi
 		if (p != BOOT_LOGO_TRANSPARENT) out[x] = p;
 	}
 }
+void status_osd_show(const char *text)
+{
+	if (!text) {
+		text = "";
+	}
+	/* Paint off-line, then publish deadline before active so core1 cannot
+	 * observe active==1 with a stale deadline of 0 and instantly expire. */
+	logo_glyph_dst = status_badge;
+	memset(status_badge, BOOT_LOGO_TRANSPARENT, sizeof(status_badge));
+	logo_draw_badge();
+	for (int y = 0; y < BOOT_LOGO_BADGE_H; y++) {
+		for (int x = 0; x < BOOT_LOGO_BADGE_W; x++) {
+			if (status_badge[y][x] == PIX6_LOGO_BORDER) {
+				status_badge[y][x] = PIX6_WHITE;
+			} else if (status_badge[y][x] == PIX6_LOGO_BG) {
+				status_badge[y][x] = PIX6_BLUE; /* visible plate */
+			}
+		}
+	}
+	char buf[BOOT_LOGO_NCHARS + 1];
+	uint n = 0;
+	for (; text[n] && n < BOOT_LOGO_NCHARS; n++) {
+		buf[n] = text[n];
+	}
+	buf[n] = 0;
+	logo_draw_string(BOOT_LOGO_PAD_X, BOOT_LOGO_PAD_Y, buf, PIX6_WHITE);
+	logo_glyph_dst = boot_logo_badge;
+	uint32_t until = time_us_32() + (uint32_t)STATUS_OSD_MS * 1000u;
+	status_osd_deadline_us = until;
+	__dmb();
+	status_osd_active = true;
+	__dmb();
+}
+
+bool status_osd_is_active(void)
+{
+	return status_osd_active;
+}
+
+void __not_in_flash_func(status_osd_composite_scanline)(uint8_t *dst, uint16_t vis_y, uint16_t width)
+{
+	if (!status_osd_active) {
+		return;
+	}
+	__dmb();
+	uint32_t until = status_osd_deadline_us;
+	if ((int32_t)(time_us_32() - until) >= 0) {
+		status_osd_active = false;
+		__dmb();
+		return;
+	}
+	if (vis_y < BOOT_LOGO_MARGIN_Y) {
+		return;
+	}
+	uint16_t row = (uint16_t)(vis_y - BOOT_LOGO_MARGIN_Y);
+	if (row >= BOOT_LOGO_BADGE_H) {
+		return;
+	}
+	const uint16_t x0 = BOOT_LOGO_MARGIN_X;
+	uint16_t n = BOOT_LOGO_BADGE_W;
+	if ((uint32_t)x0 + n > width) {
+		n = (width > x0) ? (uint16_t)(width - x0) : 0;
+	}
+	const uint8_t *src = status_badge[row];
+	uint8_t *out = dst + x0;
+	for (uint16_t x = 0; x < n; x++) {
+		uint8_t p = src[x];
+		if (p != BOOT_LOGO_TRANSPARENT) {
+			out[x] = p;
+		}
+	}
+}
+

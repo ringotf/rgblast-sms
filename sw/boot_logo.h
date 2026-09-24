@@ -61,3 +61,9 @@ bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes);
 void boot_logo_init(void);
 bool boot_logo_is_active(void);
 void boot_logo_composite_scanline(uint8_t *dst, uint16_t vis_y, uint16_t width);
+
+/* Brief PETSCII badge for scanline mode (mode change + after boot logo). */
+#define STATUS_OSD_MS 6000
+void status_osd_show(const char *text);
+bool status_osd_is_active(void);
+void status_osd_composite_scanline(uint8_t *dst, uint16_t vis_y, uint16_t width);

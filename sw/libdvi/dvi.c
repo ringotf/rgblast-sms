@@ -468,6 +468,14 @@ void inline __dvi_func(dvi_poll_dim_encode)(uint8_t *scanbuf1)
 		memcpy(dim_scanline, pix, pixels_in_scanline);
 	}
 
+	/* Dim OSD: stamp 8bpp dims only. Modes 5/6 already spend the line on
+	 * lut16 prep + 12bpp encode; the RGB222->RGB444 badge convert tipped
+	 * TMDS underrun (solid red). Bright-path stamp still shows the badge. */
+	if (status_osd_is_active() && !use_12bpp) {
+		status_osd_composite_scanline(dim_scanline, (uint16_t)dim_line_index,
+			(uint16_t)pixels_in_scanline);
+	}
+
 	uint32_t id = dim_job_id;
 	dim_job_pending = 0;
 	static uint32_t *buf;
@@ -618,9 +626,14 @@ void dvi_sms_prefill(struct dvi_inst *inst, uint8_t *fb, uint n_lines)
 		const uint8_t *pix_next = (y + 1u < (uint)sms_pixel_height)
 			? fb + (y + 1u) * (uint)pixels_in_scanline
 			: NULL;
-		if (boot_logo_is_active()) {
+		if (boot_logo_is_active() || status_osd_is_active()) {
 			memcpy(empty_scanline, pix, pixels_in_scanline);
-			boot_logo_composite_scanline(empty_scanline, (uint16_t)y, sms_pixel_width);
+			if (boot_logo_is_active()) {
+				boot_logo_composite_scanline(empty_scanline, (uint16_t)y, sms_pixel_width);
+			}
+			if (status_osd_is_active()) {
+				status_osd_composite_scanline(empty_scanline, (uint16_t)y, sms_pixel_width);
+			}
 			pix = empty_scanline;
 		}
 		dvi_sms_queue_line(inst, pix, pix_next);
@@ -753,9 +766,14 @@ void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_sms)(struct dvi_inst *inst, uint8
 		const uint8_t *pix_next = ((uint32_t)y + 1u < (uint32_t)src_lines)
 			? curr_framebuffer + ((uint32_t)y + 1u) * (uint32_t)pixels_in_scanline
 			: NULL;
-		if (boot_logo_is_active()) {
+		if (boot_logo_is_active() || status_osd_is_active()) {
 			memcpy(empty_scanline, line, pixels_in_scanline);
-			boot_logo_composite_scanline(empty_scanline, y, sms_pixel_width);
+			if (boot_logo_is_active()) {
+				boot_logo_composite_scanline(empty_scanline, y, sms_pixel_width);
+			}
+			if (status_osd_is_active()) {
+				status_osd_composite_scanline(empty_scanline, y, sms_pixel_width);
+			}
 			pix = empty_scanline;
 		}
         
