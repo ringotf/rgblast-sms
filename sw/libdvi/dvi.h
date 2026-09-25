@@ -67,7 +67,7 @@ struct dvi_inst {
     int samples_per_line24;
     
     bool data_island_is_enabled;
-    volatile uint32_t scanline_mode; /* 0 off, 1-2 8bpp LUT, 3 black, 4 grey, 5-6 12bpp LUT */
+    volatile uint32_t scanline_mode; /* 0 off, 1-2 8bpp LUT, 3 black, 4 grey, 5-6 12bpp LUT, 7 blend */
     data_island_stream_t next_data_stream;
     audio_ring_t  audio_ring;
 

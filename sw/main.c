@@ -1254,7 +1254,7 @@ void load_config()
         return;
     }
 
-    if (current_config.scanlines > 6u) {
+    if (current_config.scanlines > 7u) {
         current_config.scanlines = 1u;
     }
     printf("%s: Loaded Config: Id: %08X Version: %d\n ntsc_pal_toggle: %d scanlines: %d\n",
@@ -1374,13 +1374,14 @@ static const char *scanline_mode_name(uint32_t mode)
     case 4: return "grey";
     case 5: return "70% RGB12";
     case 6: return "70% luma12";
+    case 7: return "Blend";
     default: return "off";
     }
 }
 
 static void cycle_scanlines(void)
 {
-    current_config.scanlines = (current_config.scanlines + 1u) % 7u;
+    current_config.scanlines = (current_config.scanlines + 1u) % 8u;
     dvi_set_scanline(&dvi0, current_config.scanlines);
     printf("%s: scanlines %s\n", __func__, scanline_mode_name(current_config.scanlines));
     status_osd_show(scanline_mode_name(current_config.scanlines));
@@ -2245,7 +2246,7 @@ int main(void)
 	} else {
 		printf("boot logo: FatFS mount failed â€” PETSCII badge\n");
 	}
-printf("dvi scanlines: %s (hold pause: off/70%%/70-luma/black/grey/70%%-12/70%%-luma12)\n",
+printf("dvi scanlines: %s (hold pause: off/70%%/70-luma/black/grey/70%%-12/70%%-luma12/blend)\n",
 		scanline_mode_name(current_config.scanlines));
 	fflush(stdout);
 
