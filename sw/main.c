@@ -32,6 +32,7 @@
 #include "tusb.h"
 #include "usb_mode.h"
 #include "flash_fat.h"
+#include "ff.h"
 #include "boot_logo.h"
 
 /*
@@ -134,7 +135,7 @@ static inline void fb_set_pix6(uint8_t *fb, uint32_t pixel_index, uint8_t pix6) 
 	fb[pixel_index] = pix6 & 0x3fu;
 }
 
-// --- previous 3Ã—9 therm pack helpers (undo) ---
+// --- previous 3Ã - 9 therm pack helpers (undo) ---
 // static inline uint32_t fb_therm_shift(uint32_t phase /*0..2*/) {
 // 	return 18u - phase * 9u;
 // }
@@ -167,8 +168,7 @@ const uint SYNC_IN_PIN = 12; //25;
 // R/C-filtered PWM â†’ comparator threshold for CSYNC slicing.
 // GPIO7 = PWM slice 3B (shares slice with FLASH_THRESH_PWM_PIN_3 / GPIO6 = 3A).
 const uint CSYNC_THRESH_PWM_PIN = 23; //7;
-// Spare GPIO: PIO SET-pin pulse on each accepted V (scope for ~50 Hz PAL / ~60 Hz NTSC).
-const uint VSYNC_DEBUG_PIN = 18;
+// GP18 reclaimed for 74HC165 /PL (vsync PIO set-pins debug unused).
 
 // pixel reading
 // const uint RGB_IN_STATUS_OUT_PIN = 28;  // this will have to be disabled with FTDI, not enough pins
@@ -219,7 +219,11 @@ const uint SWITCH_B_PIN = 4; //11;
 
 
 
-const uint USER_BTN_PIN = 24;
+// SN74HC165 pad mux (parallel-in / serial-out). Pause stays on PAUSE_PIN.
+// Parallel: B=Up C=Down D=Left E=Right F=Btn1 G=Btn2 (A,H unused). Pressed=low.
+const uint PAD_PL_PIN = 18; // /PL load, active low; idle high
+const uint PAD_CP_PIN = 24; // CP clock; idle low, rising edge shifts
+const uint PAD_QH_PIN = 25; // QH serial out via 220R; no pulls
 
 #define VDP_NTSC_MODE 1
 #define VDP_PAL_MODE 0
@@ -277,7 +281,7 @@ audio_sample_t dvi_audio_buffer[DVI_AUDIO_BUFFER_SIZE];
 #define AUDIO_CHANNEL_COUNT 1
 #define ADC_ROUND_ROBIN_MASK (1u << AUDIO_ADC_LEFT_INPUT)
 #endif
-// 256 samples was 512B ring; keep modest so heap can fit 2Ã— TMDS (~7.7KB) after 16-bit FB.
+// 256 samples was 512B ring; keep modest so heap can fit 2Ã -  TMDS (~7.7KB) after 16-bit FB.
 #define AUDIO_BUFFER_BITS 7
 #define AUDIO_BUFFER_SIZE (1 << AUDIO_BUFFER_BITS)
 // uint16 samples â†’ ring wraps on byte address; must be power-of-2 bytes and naturally aligned.
@@ -606,7 +610,7 @@ void core1_main()
 		core1_dvi_inited = true;
 	}
 
-	dvi0.vertical_repeat = 1; /* hybrid 8bpp bright + 16bpp dim */
+	dvi0.vertical_repeat = 1; /* bright line16/12bpp identity*5 + dim LUT16/12bpp (dual-core) */
 	dvi_set_scanline(&dvi0, current_config.scanlines);
 
 	while (true) {
@@ -648,17 +652,14 @@ static inline void flash_adc_program_init(PIO pio, uint sm, uint offset, uint sa
 }
 */
 
-static inline void vsync_detector_program_init(PIO pio, uint sm, uint offset, uint syncInPin, uint debugOutPin) {
-
-
+static inline void vsync_detector_program_init(PIO pio, uint sm, uint offset, uint syncInPin) {
+    // syncInPin only - vsync_detector.pio SET-pin debug lines are commented out;
+    // do not claim a debug GPIO (GP18 is 74HC165 /PL).
     pio_gpio_init(pio, syncInPin);
-    pio_gpio_init(pio, debugOutPin);
 
     pio_sm_config c = vsync_detector_program_get_default_config(offset);
     sm_config_set_in_pins(&c, syncInPin);
-    sm_config_set_set_pins(&c, debugOutPin, 1);
     pio_sm_set_consecutive_pindirs(pio, sm, syncInPin, 1, false);
-    pio_sm_set_consecutive_pindirs(pio, sm, debugOutPin, 1, true);
     sm_config_set_jmp_pin(&c, syncInPin);
 
     sm_config_set_clkdiv(&c, 1);
@@ -710,7 +711,7 @@ static inline void pio_6bpp_color_read_program_init(PIO pio, uint sm, uint offse
     pio_sm_set_consecutive_pindirs(pio, sm, startPin, countPins, false);
 
     // Left-shift: one 3-bit thermo per channel. Autopush @3 â†’ DMA â†’ map SM.
-    // (Was autopush @27 packing 3Ã—9 therm for core1 LUT.)
+    // (Was autopush @27 packing 3Ã - 9 therm for core1 LUT.)
     sm_config_set_in_shift(&c, false, true, 3);
 
     // SPDT mux on SET (3 consecutive GPIOs from SWITCH_R_PIN).
@@ -833,7 +834,7 @@ void config_pio()
     pio_therm_map_program_init(mapPIO, sm_map, offset_map_program);
 
     //hsync_handler_program_init(vidPIO, sm_hsync, offset_hsync_program, SYNC_IN_PIN);
-    vsync_detector_program_init(vidPIO, sm_vsync, offset_vsync_program, SYNC_IN_PIN, VSYNC_DEBUG_PIN);
+    vsync_detector_program_init(vidPIO, sm_vsync, offset_vsync_program, SYNC_IN_PIN);
 
     // vsync_detector: ISR = skip-1 (sticky), Y = active lines-1.
     // jmp x-- runs (N+1) times when X starts at N.
@@ -1091,85 +1092,284 @@ static void safe_program_callback(void * param)
 
 Config current_config;
 
-bool save_config()
+#define CONFIG_TXT_PATH "0:/config.txt"
+#define CONFIG_TXT_MAX  512
+
+static void config_apply_defaults(void)
 {
-    //CartConfig cfg = {0};
-    Config* cfg = &current_config;
-
-    printf("%s: Saving Config\n", __func__);
-    
-    uint32_t ints = save_and_disable_interrupts();
-    
-    uint32_t erase_bytes = (sizeof(Config) + 4095) & ~4095UL;
-
-    printf("%s: Erasing %d config bytes at %08X\n", __func__, erase_bytes, FLASH_CONFIG_OFFSET);
-    struct erase_params e = {FLASH_CONFIG_OFFSET, erase_bytes};
-    int rc = flash_safe_execute(safe_erase_callback, &e, 1000); //1000ms timeout
-
-    if(rc != PICO_OK){
-        //printf("%s: safe_erase_callback failed: %d\n", __func__, rc);
-        printf("failed: %d\n", rc);
-        restore_interrupts(ints);
-        return false;
-    }
-    
-    printf("%s: Erased ok\n", __func__);
-    
-    struct program_params p = {FLASH_CONFIG_OFFSET, cfg, sizeof(Config)};
-
-    rc = flash_safe_execute(safe_program_callback, &p, 2000); //1000ms timeout
-    
-    if(rc != PICO_OK){
-        printf("%s: safe_program_callback failed: %d offset: %08X\n", __func__, rc, FLASH_CONFIG_OFFSET);
-        restore_interrupts(ints);
-        return false;
-    }
-
-    if(rc == PICO_OK)
-    {
-        printf("%s: Config Saved:\n ntsc_pal_toggle: %lu scanlines: %lu\n",
-            __func__, (unsigned long)cfg->ntsc_pal_toggle, (unsigned long)cfg->scanlines);
-    }
-    else 
-    {  
-        printf("%s: Failed to save config: %d\n", __func__, rc);
-    }
-
-    restore_interrupts(ints);
-    
+	memset(&current_config, 0, sizeof(Config));
+	current_config.identifier = (uint32_t)CONFIG_IDENTIFIER;
+	current_config.version = (uint32_t)CONFIG_VERSION;
+	/* Boot default: PAL60/NTSC builds => 60Hz; PAL => 50Hz. */
+#if defined(VIDEO_MODE_PAL)
+	current_config.ntsc_pal_toggle = 0u;
+#else
+	current_config.ntsc_pal_toggle = 1u;
+#endif
+	current_config.scanlines = 0; /* off */
 }
-/* Core1 already parked in RAM tight_loop (pause state 2). Do NOT use
- * flash_safe_execute â€” core1 has no flash_safe_execute_core_init (breaks audio),
- * and IRQs-disabled-around-flash_safe_execute fights lockout. */
-bool save_config_dvi_paused(void)
+
+static void config_clamp_values(void)
 {
-	Config *cfg = &current_config;
-	uint32_t erase_bytes = (sizeof(Config) + 4095) & ~4095UL;
-	static uint8_t page[FLASH_PAGE_SIZE];
+	if (current_config.scanlines > 6u) {
+		current_config.scanlines = 0u;
+	}
+	current_config.ntsc_pal_toggle = current_config.ntsc_pal_toggle ? 1u : 0u;
+}
 
-	printf("%s: Saving Config (dvi stopped)\n", __func__);
+/* Trim in place; returns pointer into buf. */
+static char *config_trim(char *s)
+{
+	while (*s == ' ' || *s == '\t' || *s == '\r') {
+		s++;
+	}
+	char *end = s + strlen(s);
+	while (end > s && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r' || end[-1] == '\n')) {
+		*--end = '\0';
+	}
+	return s;
+}
 
-	memset(page, 0xff, sizeof page);
-	memcpy(page, cfg, sizeof(*cfg));
-	
-	uint32_t ints = save_and_disable_interrupts();
-	flash_range_erase(FLASH_CONFIG_OFFSET, erase_bytes);
-	restore_interrupts(ints);
-	
-	printf("%s: Erased ok\n", __func__);
+static void config_apply_key(const char *key, const char *val)
+{
+	if (strcmp(key, "scanlines") == 0) {
+		unsigned long v = strtoul(val, NULL, 10);
+		if (v <= 6u) {
+			current_config.scanlines = (uint32_t)v;
+		}
+		return;
+	}
+	if (strcmp(key, "rate") == 0) {
+		unsigned long v = strtoul(val, NULL, 10);
+		if (v == 50u) {
+			current_config.ntsc_pal_toggle = 0u;
+		} else if (v == 60u) {
+			current_config.ntsc_pal_toggle = 1u;
+		}
+		return;
+	}
+	if (strcmp(key, "ntsc_pal") == 0 || strcmp(key, "ntsc_pal_toggle") == 0) {
+		unsigned long v = strtoul(val, NULL, 10);
+		current_config.ntsc_pal_toggle = v ? 1u : 0u;
+		return;
+	}
+	/* Unknown keys ignored. */
+}
 
-	ints = save_and_disable_interrupts();
-	flash_range_program(FLASH_CONFIG_OFFSET, page, FLASH_PAGE_SIZE);
-	restore_interrupts(ints);
-	
+static void config_parse_buffer(char *buf)
+{
+	char *line = buf;
+	while (line && *line) {
+		char *nl = strchr(line, '\n');
+		if (nl) {
+			*nl = '\0';
+		}
+		char *s = config_trim(line);
+		if (*s && *s != '#') {
+			char *eq = strchr(s, '=');
+			if (eq) {
+				*eq = '\0';
+				char *key = config_trim(s);
+				char *val = config_trim(eq + 1);
+				/* Strip optional trailing comment on value. */
+				char *hash = strchr(val, '#');
+				if (hash) {
+					*hash = '\0';
+					val = config_trim(val);
+				}
+				if (*key) {
+					config_apply_key(key, val);
+				}
+			}
+		}
+		line = nl ? (nl + 1) : NULL;
+	}
+}
 
-	printf("%s: Config Saved: scanlines=%u ntsc_pal_toggle=%u\n",
-				__func__,
-		(unsigned)cfg->scanlines,
-		(unsigned)cfg->ntsc_pal_toggle);
+static bool config_read_file(void)
+{
+	FIL fil;
+	FRESULT fr = f_open(&fil, CONFIG_TXT_PATH, FA_READ);
+	if (fr != FR_OK) {
+		printf("load_config: config.txt open failed (%d)\n", (int)fr);
+		return false;
+	}
+
+	char buf[CONFIG_TXT_MAX];
+	UINT br = 0;
+	fr = f_read(&fil, buf, sizeof(buf) - 1u, &br);
+	f_close(&fil);
+	if (fr != FR_OK) {
+		printf("load_config: config.txt read failed (%d)\n", (int)fr);
+		return false;
+	}
+	buf[br] = '\0';
+	config_parse_buffer(buf);
+	config_clamp_values();
 	return true;
 }
 
+static bool config_write_file(void)
+{
+	FIL fil;
+	FRESULT fr = f_open(&fil, CONFIG_TXT_PATH, FA_WRITE | FA_CREATE_ALWAYS);
+	if (fr != FR_OK) {
+		printf("save_config: config.txt open failed (%d)\n", (int)fr);
+		return false;
+	}
+
+	char out[320];
+	int n = snprintf(out, sizeof(out),
+		"# RGBlast SMS settings\n"
+		"# Edit on the USB drive.\n"
+		"# scanlines: 0=Off 1=RGB6 Dim 2=RGB6 Luma 3=Black 4=Grey 5=RGB12 Dim 6=RGB12 Luma\n"
+		"scanlines=%lu\n"
+		"# rate: 50 or 60  (also accepts ntsc_pal=0|1)\n"
+		"rate=%u\n",
+		(unsigned long)current_config.scanlines,
+		current_config.ntsc_pal_toggle ? 60u : 50u);
+	if (n <= 0 || (size_t)n >= sizeof(out)) {
+		f_close(&fil);
+		printf("save_config: format failed\n");
+		return false;
+	}
+
+	UINT bw = 0;
+	fr = f_write(&fil, out, (UINT)n, &bw);
+	FRESULT fc = f_close(&fil);
+	if (fr != FR_OK || bw != (UINT)n || fc != FR_OK) {
+		printf("save_config: config.txt write failed (fr=%d bw=%u/%d fc=%d)\n",
+			(int)fr, (unsigned)bw, n, (int)fc);
+		return false;
+	}
+	return true;
+}
+
+/* One-shot migration: valid flash Config sector -> RAM (caller writes file). */
+static bool config_try_migrate_flash(void)
+{
+	Config flash_cfg;
+	memcpy(&flash_cfg, (const void *)(XIP_BASE + FLASH_CONFIG_OFFSET), sizeof(Config));
+
+	if (flash_cfg.identifier != CONFIG_IDENTIFIER) {
+		return false;
+	}
+
+	uint32_t scan = flash_cfg.scanlines;
+	uint32_t rate = flash_cfg.ntsc_pal_toggle ? 1u : 0u;
+	uint32_t ver = flash_cfg.version;
+
+	if (ver == 0x01) {
+		scan = 1;
+		ver = CONFIG_VERSION;
+		printf("load_config: flash migrate v1 -> v4\n");
+	} else if (ver == 0x02) {
+		if (scan == 1) {
+			scan = 3;
+		} else if (scan == 2) {
+			scan = 4;
+		}
+		ver = CONFIG_VERSION;
+		printf("load_config: flash migrate v2 -> v4\n");
+	} else if (ver == 0x03) {
+		if (scan >= 2u) {
+			scan++;
+		}
+		ver = CONFIG_VERSION;
+		printf("load_config: flash migrate v3 -> v4\n");
+	} else if (ver != CONFIG_VERSION) {
+		return false;
+	}
+
+	if (scan > 6u) {
+		scan = 0u;
+	}
+
+	current_config.identifier = CONFIG_IDENTIFIER;
+	current_config.version = CONFIG_VERSION;
+	current_config.scanlines = scan;
+	current_config.ntsc_pal_toggle = rate;
+	printf("load_config: migrated flash sector (scanlines=%lu rate=%u)\n",
+		(unsigned long)current_config.scanlines,
+		current_config.ntsc_pal_toggle ? 60u : 50u);
+	return true;
+}
+
+static bool config_mount_writable(void)
+{
+	if (flash_fat_is_mounted()) {
+		flash_fat_set_writable(true);
+		return true;
+	}
+	if (flash_fat_mount(true)) {
+		return true;
+	}
+	printf("load_config: FatFS mount failed - trying format\n");
+	return flash_fat_ensure_formatted();
+}
+
+/* Boot / non-paused save: FatFS via flash_safe_execute (core1 not up yet). */
+bool save_config(void)
+{
+	printf("%s: Saving Config -> config.txt\n", __func__);
+	bool owned = !flash_fat_is_mounted();
+	if (owned && !config_mount_writable()) {
+		printf("%s: FatFS unavailable\n", __func__);
+		return false;
+	}
+	bool ok = config_write_file();
+	if (owned) {
+		flash_fat_unmount();
+	}
+	if (ok) {
+		printf("%s: Config Saved: scanlines=%lu rate=%u\n",
+			__func__,
+			(unsigned long)current_config.scanlines,
+			current_config.ntsc_pal_toggle ? 60u : 50u);
+	}
+	return ok;
+}
+
+/* Core1 already parked in RAM tight_loop (pause state 2). Do NOT use
+ * flash_safe_execute - core1 has no flash_safe_execute_core_init (breaks audio).
+ * FatFS writes use flash_fat_set_direct_program (IRQ-masked flash_range_*). */
+bool save_config_dvi_paused(void)
+{
+	printf("%s: Saving Config (dvi stopped) -> config.txt\n", __func__);
+	flash_fat_set_direct_program(true);
+
+	bool owned = !flash_fat_is_mounted();
+	bool ok = false;
+	if (owned) {
+		ok = flash_fat_mount(true);
+		if (!ok) {
+			printf("%s: FatFS mount failed - trying format\n", __func__);
+			ok = flash_fat_ensure_formatted();
+		}
+	} else {
+		flash_fat_set_writable(true);
+		ok = true;
+	}
+
+	if (ok) {
+		ok = config_write_file();
+		if (owned) {
+			flash_fat_unmount();
+		}
+	}
+
+	flash_fat_set_direct_program(false);
+
+	if (ok) {
+		printf("%s: Config Saved: scanlines=%lu rate=%u\n",
+			__func__,
+			(unsigned long)current_config.scanlines,
+			current_config.ntsc_pal_toggle ? 60u : 50u);
+	} else {
+		printf("%s: Failed to save config.txt\n", __func__);
+	}
+	return ok;
+}
 
 #ifdef VIDEO_MODE_NTSC
 bool current_ntsc = true;
@@ -1189,80 +1389,58 @@ volatile uint16_t sms_v_lines_to_skip =
 #endif
 
 
-void load_config()
+void load_config(void)
 {
-    //printf("%s: Loading Config...\n", __func__);
-    memcpy(&current_config, (const void*)(XIP_BASE + FLASH_CONFIG_OFFSET), sizeof(Config));
+	config_apply_defaults();
 
-    if (current_config.identifier != CONFIG_IDENTIFIER) {
-        printf("%s: Old or invalid config detected - resetting\n", __func__);
-        memset(&current_config, 0, sizeof(Config));
+	bool owned = !flash_fat_is_mounted();
+	bool mounted = true;
+	if (owned) {
+		mounted = config_mount_writable();
+	} else {
+		flash_fat_set_writable(true);
+	}
 
-        current_config.identifier = (uint32_t)CONFIG_IDENTIFIER;
-        current_config.version = (uint32_t)CONFIG_VERSION;
-        current_config.ntsc_pal_toggle = current_ntsc;
-        current_config.scanlines = 1;
+	if (!mounted) {
+		printf("load_config: FatFS unavailable - trying flash fallback\n");
+		if (!config_try_migrate_flash()) {
+			printf("load_config: using defaults (scanlines=%lu rate=%u)\n",
+				(unsigned long)current_config.scanlines,
+				current_config.ntsc_pal_toggle ? 60u : 50u);
+		}
+		return;
+	}
 
-        sleep_ms(10);
-        save_config();
-        return;
-    }
+	if (config_read_file()) {
+		printf("load_config: loaded config.txt scanlines=%lu rate=%u\n",
+			(unsigned long)current_config.scanlines,
+			current_config.ntsc_pal_toggle ? 60u : 50u);
+		if (owned) {
+			flash_fat_unmount();
+		}
+		return;
+	}
 
-    if (current_config.version == 0x01) {
-        current_config.version = CONFIG_VERSION;
-        current_config.scanlines = 1;
-        printf("%s: Migrated config v1 -> v4, scanlines 70%%\n", __func__);
-        save_config();
-        return;
-    }
+	/* Missing/unreadable file: flash migrate once, else keep defaults; write file. */
+	if (!config_try_migrate_flash()) {
+		printf("load_config: no file/flash - defaults scanlines=%lu rate=%u\n",
+			(unsigned long)current_config.scanlines,
+			current_config.ntsc_pal_toggle ? 60u : 50u);
+	}
 
-    if (current_config.version == 0x02) {
-        /* v2: 0=off, 1=black, 2=grey â†’ v4: 0=off, 1=70%, 2=70/30, 3=black, 4=grey */
-        if (current_config.scanlines == 1) {
-            current_config.scanlines = 3;
-        } else if (current_config.scanlines == 2) {
-            current_config.scanlines = 4;
-        }
-        current_config.version = CONFIG_VERSION;
-        printf("%s: Migrated config v2 -> v4, scanlines=%lu\n",
-            __func__, (unsigned long)current_config.scanlines);
-        save_config();
-        return;
-    }
+	if (config_write_file()) {
+		printf("load_config: wrote config.txt scanlines=%lu rate=%u\n",
+			(unsigned long)current_config.scanlines,
+			current_config.ntsc_pal_toggle ? 60u : 50u);
+	} else {
+		printf("load_config: failed to write config.txt\n");
+	}
 
-    if (current_config.version == 0x03) {
-        /* v3: 0 off, 1 70%, 2 black, 3 grey â†’ insert 70/30 at 2 */
-        if (current_config.scanlines >= 2u) {
-            current_config.scanlines++;
-        }
-        current_config.version = CONFIG_VERSION;
-        printf("%s: Migrated config v3 -> v4, scanlines=%lu\n",
-            __func__, (unsigned long)current_config.scanlines);
-        save_config();
-        return;
-    }
-
-    if (current_config.version != CONFIG_VERSION) {
-        printf("%s: Old or invalid config detected - resetting\n", __func__);
-        memset(&current_config, 0, sizeof(Config));
-        current_config.identifier = (uint32_t)CONFIG_IDENTIFIER;
-        current_config.version = (uint32_t)CONFIG_VERSION;
-        current_config.ntsc_pal_toggle = current_ntsc;
-        current_config.scanlines = 1;
-        sleep_ms(10);
-        save_config();
-        return;
-    }
-
-    if (current_config.scanlines > 7u) {
-        current_config.scanlines = 1u;
-    }
-    printf("%s: Loaded Config: Id: %08X Version: %d\n ntsc_pal_toggle: %d scanlines: %d\n",
-        __func__, current_config.identifier, current_config.version,
-        current_config.ntsc_pal_toggle, current_config.scanlines);
+	if (owned) {
+		flash_fat_unmount();
+	}
 }
 
- 
 void dma_start()
 {
     // V-locked: first accepted V (frame_arm_isr) starts both channels.
@@ -1331,139 +1509,129 @@ void pio_stop()
 
 
 
-void toggle_ntsc_pal_mode()
+static void apply_video_rate(bool ntsc, bool mark_dirty)
 {
-    current_ntsc = !current_ntsc;
-
-    //config[0] = current_ntsc;
+    current_ntsc = ntsc;
     current_config.ntsc_pal_toggle = current_ntsc;
-    printf("%s: Switched NTSC/PAL! %d \n",__func__, current_ntsc);
-
-    if(current_ntsc)
-    {
+    /* Live L/R: pin + skip only; no printf on the dim-encode critical path. */
+    if (current_ntsc) {
         gpio_put(NTSC_PAL_PIN, VDP_NTSC_MODE);
         sms_v_lines_to_skip = sms_v_lines_to_skip_ntsc;
-    }
-    else
-    {
+    } else {
         gpio_put(NTSC_PAL_PIN, VDP_PAL_MODE);
         sms_v_lines_to_skip = sms_v_lines_to_skip_pal;
     }
+    if (mark_dirty) {
+        scanline_cfg_dirty = true;
+        scanline_cfg_dirty_at = time_us_32();
+        printf("video: rate %s\n", current_ntsc ? "60Hz" : "50Hz");
+    }
+}
 
-    scanline_cfg_dirty = true;
-    scanline_cfg_dirty_at = time_us_32();
-
-/*  
-    pio_stop();
-    dma_stop();
-
-    config_pio();
-    config_dma();
-
-    dma_start();
-    pio_start();
-*/
+void toggle_ntsc_pal_mode()
+{
+    apply_video_rate(!current_ntsc, true);
 }
 
 static const char *scanline_mode_name(uint32_t mode)
 {
     switch (mode) {
-    case 1: return "70% RGB";
-    case 2: return "70% luma";
-    case 3: return "black";
-    case 4: return "grey";
-    case 5: return "70% RGB12";
-    case 6: return "70% luma12";
-    case 7: return "Blend";
-    default: return "off";
+    case 1: return "RGB6 Dim";
+    case 2: return "RGB6 Luma";
+    case 3: return "Black";
+    case 4: return "Grey";
+    case 5: return "RGB12 Dim";
+    case 6: return "RGB12 Luma";
+    case 7: return "Blend"; /* kept for DVI path; not in UI cycle */
+    default: return "Off";
     }
 }
 
-static void cycle_scanlines(void)
+static void scanline_badge_text(uint32_t mode, char *buf, size_t buf_len)
 {
-    current_config.scanlines = (current_config.scanlines + 1u) % 8u;
-    dvi_set_scanline(&dvi0, current_config.scanlines);
-    printf("%s: scanlines %s\n", __func__, scanline_mode_name(current_config.scanlines));
-    status_osd_show(scanline_mode_name(current_config.scanlines));
-    scanline_cfg_dirty = true;
-    scanline_cfg_dirty_at = time_us_32();
+    snprintf(buf, buf_len, "Scanline: < %s >", scanline_mode_name(mode));
 }
 
-#define PAUSE_DEBOUNCE_US    80000u
-#define PAUSE_TAP_WINDOW_US  1000000u
-#define PAUSE_HOLD_US        2000000u //changed to 2 second hold.
+static void show_scanline_badge(uint32_t mode, bool menu)
+{
+    char text[BOOT_LOGO_NCHARS + 1];
+    scanline_badge_text(mode, text, sizeof(text));
+    if (menu) {
+        status_osd_show_menu(text);
+    } else {
+        status_osd_show(text);
+    }
+}
+static void format_menu_item(uint32_t item, uint32_t scanline, bool ntsc,
+                             char *text, size_t text_len)
+{
+#ifdef VIDEO_MODE_PAL60
+    if (item == 1u) {
+        snprintf(text, text_len, "Framerate: < %s >", ntsc ? "60Hz" : "50Hz");
+    } else
+#endif
+    {
+        (void)item;
+        snprintf(text, text_len, "Scanline: < %s >", scanline_mode_name(scanline));
+    }
+}
+
+static void show_menu_item(uint32_t item, uint32_t scanline, bool ntsc)
+{
+    char text[BOOT_LOGO_NCHARS + 1];
+    format_menu_item(item, scanline, ntsc, text, sizeof(text));
+    status_osd_show_menu(text);
+}
+
+/* First open: stash text; quiet/vblank tick runs status_osd_menu_open_step(). */
+static void begin_menu_item(uint32_t item, uint32_t scanline, bool ntsc)
+{
+    char text[BOOT_LOGO_NCHARS + 1];
+    format_menu_item(item, scanline, ntsc, text, sizeof(text));
+    status_osd_menu_open_begin(text);
+}
+
+static void apply_scanline_mode(uint32_t mode, bool refresh_menu, bool mark_dirty)
+{
+    if (mode > 6u) {
+        mode = 0u;
+    }
+    /* Hot path (menu L/R): store mode only  -  dim encode already reads
+     * dvi0.scanline_mode. No printf, no LUT rebuild, no OSD glyph work. */
+    current_config.scanlines = mode;
+    dvi_set_scanline(&dvi0, current_config.scanlines);
+    if (mark_dirty) {
+        scanline_cfg_dirty = true;
+        scanline_cfg_dirty_at = time_us_32();
+        printf("%s: scanlines %s\n", __func__, scanline_mode_name(current_config.scanlines));
+    }
+    if (refresh_menu && status_osd_menu_is_active()) {
+        show_scanline_badge(current_config.scanlines, true);
+    } else if (!status_osd_menu_is_active()) {
+        show_scanline_badge(current_config.scanlines, false);
+    }
+}
+
+/* 74HC165 pad poll: ~1 step per ~16.667 ms (~frame). After /PL load, QH=H first;
+ * sample-then-CP x8 yields bits [H,G,F,E,D,C,B,A] in bit0..bit7. Active low presses. */
+#define PAD_POLL_INTERVAL_US 16667u
 
 typedef enum {
-    PAUSE_IDLE = 0,
-    PAUSE_DOWN,
-    PAUSE_RELEASING,
-    PAUSE_HELD,
-} pause_state_t;
+    PAD_SR_LATCH = 0,
+    PAD_SR_SHIFT,
+    PAD_SR_PROCESS, /* map SR bits + Pause GPIO into pad_current only */
+    PAD_SR_APPLY,   /* edges + menu open/nav/apply on next poll tick */
+} pad_sr_state_t;
 
-/* Short taps: 4 with <1s between each â†’ NTSC/PAL. Hold 3s â†’ cycle scanlines. */
-static void poll_pause_button(uint32_t now)
-{
-    static pause_state_t state = PAUSE_IDLE;
-    static uint8_t tap_count = 0;
-    static uint32_t down_at_us = 0;
-    static uint32_t release_at_us = 0;
-    static uint32_t last_tap_us = 0;
-    static uint32_t last_edge_us = 0;
-
-    bool down = !gpio_get(PAUSE_PIN);
-
-    if (tap_count != 0 && (now - last_tap_us) > PAUSE_TAP_WINDOW_US) {
-        tap_count = 0;
-    }
-
-    switch (state) {
-    case PAUSE_IDLE:
-        if (down) {
-            if (last_edge_us != 0 && (now - last_edge_us) < PAUSE_DEBOUNCE_US) {
-                break;
-            }
-            state = PAUSE_DOWN;
-            down_at_us = now;
-            last_edge_us = now;
-        }
-        break;
-
-    case PAUSE_DOWN:
-        if (!down) {
-            state = PAUSE_RELEASING;
-            release_at_us = now;
-        } else if ((now - down_at_us) >= PAUSE_HOLD_US) {
-            tap_count = 0;
-            cycle_scanlines();
-            state = PAUSE_HELD;
-        }
-        break;
-
-    case PAUSE_RELEASING:
-        if (down) {
-            /* Bounce: still the same press. Keep original down_at_us. */
-            state = PAUSE_DOWN;
-        } else if ((now - release_at_us) >= PAUSE_DEBOUNCE_US) {
-            last_edge_us = now;
-            tap_count++;
-            last_tap_us = now;
-            printf("pause: %u/4\n", (unsigned)tap_count);
-            if (tap_count >= 4) {
-                tap_count = 0;
-                toggle_ntsc_pal_mode();
-            }
-            state = PAUSE_IDLE;
-        }
-        break;
-
-    case PAUSE_HELD:
-        if (!down) {
-            last_edge_us = now;
-            state = PAUSE_IDLE;
-        }
-        break;
-    }
-} 
+typedef struct {
+    bool up;
+    bool down;
+    bool left;
+    bool right;
+    bool b1;
+    bool b2;
+    bool pause;
+} pad_btn_t;
 
  const uint LED_PIN = 17; //PICO_DEFAULT_LED_PIN;
 
@@ -1986,12 +2154,93 @@ static void core0_service_led(uint32_t now)
 	}
 }
 
-/* Pause DVI at a frame boundary, save flash, resume — core1 stays running. */
+/* Soft re-arm capture after DVI pause/flash  -  same end-state as cold
+ * dma_start()+pio_start(), without tearing down PIO instruction memory.
+ * Fixes vertical wrap when resume only did prefill+dvi_start. */
+static void capture_rearm_for_resume(void)
+{
+	printf("capture: rearm for resume (stop SMs/DMA, reset vsync+capture, pio_start)\n");
+
+	irq_set_enabled(PIO0_IRQ_0, false);
+
+	pio_sm_set_enabled(vidPIO, sm_read, false);
+	pio_sm_set_enabled(mapPIO, sm_map, false);
+	pio_sm_set_enabled(vidPIO, sm_vsync, false);
+
+	dma_channel_abort(dma_chan_map_in);
+	dma_channel_abort(dma_chan_capture);
+
+	pio_interrupt_clear(vidPIO, 0);
+	pio_interrupt_clear(vidPIO, 1);
+
+	/* Vsync SM: entry + skip/active-lines preloads (matches config_pio). */
+	pio_sm_restart(vidPIO, sm_vsync);
+	pio_sm_clear_fifos(vidPIO, sm_vsync);
+	pio_sm_exec(vidPIO, sm_vsync, pio_encode_jmp(offset_vsync_program));
+	pio_sm_put_blocking(vidPIO, sm_vsync, (uint32_t)sms_v_lines_to_skip - 1u);
+	pio_sm_exec_wait_blocking(vidPIO, sm_vsync, pio_encode_pull(false, true));
+	pio_sm_exec_wait_blocking(vidPIO, sm_vsync, pio_encode_mov(pio_isr, pio_osr));
+	pio_sm_put_blocking(vidPIO, sm_vsync, (uint32_t)scanlines_in_active_area - 1u);
+	pio_sm_exec_wait_blocking(vidPIO, sm_vsync, pio_encode_pull(false, true));
+	pio_sm_exec_wait_blocking(vidPIO, sm_vsync, pio_encode_mov(pio_y, pio_osr));
+
+	/* Capture SM: clear partial autopush; Y kept (FJOIN_RX); PC -> wait irq 0. */
+	pio_sm_restart(vidPIO, sm_read);
+	pio_sm_clear_fifos(vidPIO, sm_read);
+	pio_sm_exec(vidPIO, sm_read, pio_encode_jmp(offset_read_program));
+
+	pio_therm_map_program_init(mapPIO, sm_map, offset_map_program);
+	pio_sm_clear_fifos(mapPIO, sm_map);
+
+	/* DMA stays idle until next accepted V (frame_arm_isr)  -  same as cold start. */
+	dma_start();
+	pio_start();
+
+	irq_set_enabled(PIO0_IRQ_0, true);
+	printf("capture: rearm done (frame_arm_count=%lu)\n",
+		(unsigned long)frame_arm_count);
+}
+
+/* Always release core1 from pause (req 2->3->0). Never set req=0 while core1
+ * may still be entering/at state 2  -  that leaves HDMI blank forever. */
+static void core0_persist_release_pause(const char *why)
+{
+	printf("persist: release (%s) req=%lu -> 3\n",
+		why, (unsigned long)dvi_pause_req);
+	__dmb();
+	dvi_pause_req = 3;
+	__dmb();
+
+	uint32_t t0 = time_us_32();
+	while (dvi_pause_req != 0) {
+		dvi_poll_dim_encode(IMAGE_DATA);
+		if ((uint32_t)(time_us_32() - t0) > 1000000u) {
+			printf("persist: resume timeout (force req=0, was %lu)\n",
+				(unsigned long)dvi_pause_req);
+			dvi_pause_req = 0;
+			__dmb();
+			break;
+		}
+		tight_loop_contents();
+	}
+	printf("persist: resume done req=%lu\n", (unsigned long)dvi_pause_req);
+}
+
+/* Keep the underrun black after a flash save; the frame service restores red. */
+#define POST_SAVE_BLACK_HOLD_FRAMES 60u 
+static void osd_ur_mask_black_frames(uint8_t frames);
+
+/* Debounced flash save WITHOUT pausing DVI (retry path).
+ * Dirty menu-close saves immediately (black-first); this retries failures. */
 static void core0_persist_config_if_due(uint32_t now)
 {
 	static uint32_t backoff_until;
 
 	if (!scanline_cfg_dirty) {
+		return;
+	}
+	/* Never save while menu is open - L/R already applied live. */
+	if (status_osd_menu_is_active()) {
 		return;
 	}
 	if ((int32_t)(now - backoff_until) < 0) {
@@ -2001,51 +2250,91 @@ static void core0_persist_config_if_due(uint32_t now)
 		return;
 	}
 
-	printf("persist: pause dvi for save\n");
-	__dmb();
-	dvi_pause_req = 1;
-	__dmb();
-
-	uint32_t t0 = time_us_32();
-	while (dvi_pause_req != 2) {
-		dvi_poll_dim_encode(IMAGE_DATA);
-		if ((uint32_t)(time_us_32() - t0) > 1000000u) {
-			printf("persist: pause ack timeout (req=%lu)\n",
-				(unsigned long)dvi_pause_req);
-			/* If core1 already stopped (2), release it; else cancel request. */
-			if (dvi_pause_req == 2) {
-				dvi_pause_req = 3;
-			} else {
-				dvi_pause_req = 0;
-			}
-			__dmb();
-			backoff_until = time_us_32() + 1000000u;
-			return;
-		}
-		tight_loop_contents();
-	}
-
-	scanline_cfg_dirty = false;
-	(void)save_config_dvi_paused();
-
-	printf("persist: resume dvi\n");
-	__dmb();
-	dvi_pause_req = 3;
-	__dmb();
-
-	t0 = time_us_32();
-	while (dvi_pause_req != 0) {
-		dvi_poll_dim_encode(IMAGE_DATA);
-		if ((uint32_t)(time_us_32() - t0) > 1000000u) {
-			printf("persist: resume timeout\n");
-			dvi_pause_req = 0;
-			__dmb();
-			break;
-		}
-		tight_loop_contents();
+	printf("persist: save_config retry (DVI still running, no pause)\n");
+	/* Flash may starve TMDS briefly - show black underrun instead of red. */
+	dvi_set_underrun_rgb(0, 0, 0);
+	bool ok = save_config();
+	/* Keep black for about 30 frames (~0.5 s at 60 Hz) before restoring red. */
+	osd_ur_mask_black_frames(POST_SAVE_BLACK_HOLD_FRAMES);
+	printf("persist: save exit ok=%d\n", ok ? 1 : 0);
+	if (ok) {
+		scanline_cfg_dirty = false;
+	} else {
+		printf("persist: save failed - leave dirty for retry\n");
 	}
 
 	backoff_until = time_us_32() + 500000u;
+	printf("persist: complete\n");
+}
+
+/* Hold solid underrun colour across OSD open/close spikes (mask red flicker).
+ * Time deadline and/or post-publish vblank frame count; either keeps black.
+ * Restore red when both expire. */
+static uint32_t osd_ur_mask_until;
+static uint8_t osd_ur_mask_frames; /* keep black this many further vblanks */
+static bool osd_ur_mask_saw_active; /* edge-detect ACTIVE -> blank for frame tick */
+
+static void osd_ur_mask_black(uint32_t hold_us)
+{
+	dvi_set_underrun_rgb(0, 0, 0);
+	osd_ur_mask_frames = 0; /* time hold takes over from frame hold */
+	osd_ur_mask_until = time_us_32() + hold_us;
+}
+
+/* After publish: keep black for N full frames, then restore red. */
+static void osd_ur_mask_black_frames(uint8_t frames)
+{
+	dvi_set_underrun_rgb(0, 0, 0);
+	osd_ur_mask_frames = frames;
+	/* Time backup (~20 ms/frame + slack) if frame edge is missed. */
+	osd_ur_mask_until = time_us_32() + (uint32_t)frames * 20000u + 40000u;
+}
+
+static void osd_ur_mask_service(uint32_t now)
+{
+	if (osd_ur_mask_frames) {
+		return; /* frame path owns restore */
+	}
+	if (!osd_ur_mask_until) {
+		return;
+	}
+	if ((int32_t)(now - osd_ur_mask_until) < 0) {
+		return;
+	}
+	osd_ur_mask_until = 0;
+	dvi_set_underrun_rgb(1, 0, 0);
+}
+
+/* Once per vertical blank: decrement post-publish frame hold. */
+static void osd_ur_mask_vblank_frame_tick(void)
+{
+	if (!osd_ur_mask_frames) {
+		return;
+	}
+	if (--osd_ur_mask_frames == 0) {
+		osd_ur_mask_until = 0;
+		dvi_set_underrun_rgb(1, 0, 0);
+	}
+}
+
+/* Dirty close: black FIRST (before hide/flash), flag-only hide, save, restore red. */
+static void menu_close_dirty_save(void)
+{
+	osd_ur_mask_until = 0; /* cancel black-mask restore; we own colour */
+	osd_ur_mask_frames = 0;
+	/* Black first - before hide or flash - so any spike is black not red. */
+	dvi_set_underrun_rgb(0, 0, 0);
+	__dmb();
+	status_osd_hide(); /* flags + dmb only */
+	bool ok = save_config();
+	/* Keep black for about 30 frames (~0.5 s at 60 Hz) before restoring red. */
+	osd_ur_mask_black_frames(POST_SAVE_BLACK_HOLD_FRAMES);
+	if (ok) {
+		scanline_cfg_dirty = false;
+	} else {
+		scanline_cfg_dirty = true;
+		scanline_cfg_dirty_at = time_us_32();
+	}
 }
 
 
@@ -2205,11 +2494,16 @@ int main(void)
     gpio_set_dir(RED_ADC_IN_PIN+2, GPIO_IN);
 */
 
-/*
-    gpio_init(USER_BTN_PIN);
-    gpio_set_dir(USER_BTN_PIN, GPIO_IN);
-    gpio_set_pulls(USER_BTN_PIN, true, false);
-*/
+    /* SN74HC165: /PL idle high, CP idle low, QH in (driven via 220R). */
+    gpio_init(PAD_PL_PIN);
+    gpio_set_dir(PAD_PL_PIN, GPIO_OUT);
+    gpio_put(PAD_PL_PIN, 1);
+    gpio_init(PAD_CP_PIN);
+    gpio_set_dir(PAD_CP_PIN, GPIO_OUT);
+    gpio_put(PAD_CP_PIN, 0);
+    gpio_init(PAD_QH_PIN);
+    gpio_set_dir(PAD_QH_PIN, GPIO_IN);
+    gpio_set_pulls(PAD_QH_PIN, false, false);
 
 
 	sleep_ms(10);
@@ -2246,8 +2540,8 @@ int main(void)
 	} else {
 		printf("boot logo: FatFS mount failed â€” PETSCII badge\n");
 	}
-printf("dvi scanlines: %s (hold pause: off/70%%/70-luma/black/grey/70%%-12/70%%-luma12/blend)\n",
-		scanline_mode_name(current_config.scanlines));
+printf("dvi settings: menu Pause+B1+B2; Up/Down item, Left/Right live value, B1/B2/Pause close+save if dirty\n");
+	printf("dvi scanlines: %s\n", scanline_mode_name(current_config.scanlines));
 	fflush(stdout);
 
 	// Decode scratch clobbers IMAGE_DATA â€” restore test pattern before DMA.
@@ -2275,21 +2569,204 @@ printf("dvi scanlines: %s (hold pause: off/70%%/70-luma/black/grey/70%%-12/70%%-
 	frameReady = true;
 	gpio_put(LED_PIN, frameReady);
 
-	static bool boot_logo_was_active = false;
+	static uint32_t pad_next_us = 0;
+	static pad_sr_state_t pad_st = PAD_SR_LATCH;
+	static uint8_t pad_shift_i = 0;
+	static uint8_t pad_bits = 0;
+	static pad_btn_t pad_current = {0};
+	static pad_btn_t pad_previous = {0};
+	static bool menu_open = false;
+	static bool menu_wait_release = false;
+	static uint32_t menu_baseline_scanline = 0;
+	static uint32_t menu_pending_scanline = 0;
+	static bool menu_baseline_ntsc = false;
+	static bool menu_pending_ntsc = false;
+	static uint32_t menu_item = 0;
+	/* Defer status_osd_show_menu off the L/R apply tick so mode int can
+	 * update immediately. show_menu is partial (text cells only) when the
+	 * plate is already up. First open: begin now, full build on vblank. */
+	static bool menu_osd_refresh_pending = false;
+	static bool menu_osd_open_pending = false;
+	
+	bool pause_pressed = false;
+	bool b1_pressed = false;
+	bool b2_pressed = false;
+	bool left_pressed = false;
+	bool right_pressed = false;
+	bool up_pressed = false;
+	bool down_pressed = false;
+	
 	while (1) {
 		uint32_t now = time_us_32();
 		core0_service_led(now);
 		/* Keep encoding while core1 may still be in scanbuf (incl. during exit). */
 		dvi_poll_dim_encode(IMAGE_DATA);
-		/* After boot logo expires (incl. HPD re-arm), flash scanline mode OSD. */
+		/* Menu first-open: one build phase per vblank (plate|glyphs|hold|publish).
+		 * Black underrun must already be armed (before open_begin); refresh here.
+		 * Publish flips menu_osd_active only on ACTIVE->blank edge (not mid-line);
+		 * then hold black several frames before restoring red. */
 		{
-			bool logo = boot_logo_is_active();
-			if (boot_logo_was_active && !logo) {
-				status_osd_show(scanline_mode_name(current_config.scanlines));
+			bool in_active = (dvi0.timing_state.v_state == DVI_STATE_ACTIVE);
+			if (in_active) {
+				osd_ur_mask_saw_active = true;
+			} else if (osd_ur_mask_saw_active) {
+				/* Entered vertical blank once per frame. */
+				osd_ur_mask_saw_active = false;
+				osd_ur_mask_vblank_frame_tick();
+				if (menu_osd_open_pending && menu_open) {
+					osd_ur_mask_black(150000u); /* keep black through remaining steps */
+					if (status_osd_menu_open_step()) {
+						menu_osd_open_pending = false;
+						/* Several frames after menu_osd_active=1, then restore red. */
+						osd_ur_mask_black_frames(5);
+					}
+				}
 			}
-			boot_logo_was_active = logo;
 		}
-		poll_pause_button(now);
+		osd_ur_mask_service(now);
+		/* No automatic status/scanline OSD when boot logo expires. */
+		if ((int32_t)(now - pad_next_us) >= 0) {
+			pad_next_us = now + PAD_POLL_INTERVAL_US;
+
+			switch (pad_st) {
+			case PAD_SR_LATCH:
+				/* Live L/R/U/D glyph rewrite (~1 pad cycle after mode write). */
+				if (!menu_osd_open_pending && menu_osd_refresh_pending && menu_open) {
+					menu_osd_refresh_pending = false;
+					show_menu_item(menu_item, menu_pending_scanline, menu_pending_ntsc);
+				}
+				gpio_put(PAD_CP_PIN, 0);
+				gpio_put(PAD_PL_PIN, 0); /* parallel load */
+				gpio_put(PAD_PL_PIN, 1);
+				pad_bits = 0;
+				pad_shift_i = 0;
+				pad_st = PAD_SR_SHIFT;
+				break;
+
+			case PAD_SR_SHIFT:
+				/* Sample QH, then rising edge on CP. */
+				if (gpio_get(PAD_QH_PIN)) {
+					pad_bits |= (uint8_t)(1u << pad_shift_i);
+				}
+				gpio_put(PAD_CP_PIN, 1);
+				gpio_put(PAD_CP_PIN, 0);
+				pad_shift_i++;
+				if (pad_shift_i >= 8) {
+					pad_st = PAD_SR_PROCESS;
+				}
+				break;
+
+			case PAD_SR_PROCESS:
+				/* SN74HC165 is active-low: a zero in each mapped bit means pressed.
+				 * Read only this tick  -  defer edge/menu side effects to PAD_SR_APPLY so
+				 * LUT/OSD work does not share a core0 iteration with this SR decode
+				 * (and the preceding dvi_poll_dim_encode) when cycling scanlines. */
+				pad_current.up    = !(pad_bits & (1u << 6)); // bit 6: Up
+				pad_current.down  = !(pad_bits & (1u << 5)); // bit 5: Down
+				pad_current.left  = !(pad_bits & (1u << 4)); // bit 4: Left
+				pad_current.right = !(pad_bits & (1u << 3)); // bit 3: Right
+				pad_current.b1    = !(pad_bits & (1u << 2)); // bit 2: Button 1
+				pad_current.b2    = !(pad_bits & (1u << 1)); // bit 1: Button 2
+				pad_current.pause = !gpio_get(PAUSE_PIN);
+				pad_st = PAD_SR_APPLY;
+				
+				pause_pressed = pad_current.pause && !pad_previous.pause;
+				b1_pressed = pad_current.b1 && !pad_previous.b1;
+				b2_pressed = pad_current.b2 && !pad_previous.b2;
+				left_pressed = pad_current.left && !pad_previous.left;
+				right_pressed = pad_current.right && !pad_previous.right;
+				up_pressed = pad_current.up && !pad_previous.up;
+				down_pressed = pad_current.down && !pad_previous.down;
+
+				break;
+
+			case PAD_SR_APPLY:
+				/* Interpret edges from previous vs current; live L/R preview + close/save. */
+				{
+
+					if (!menu_open) {
+						/* Open chord: Pause + B1 + B2 together. */
+						if (pad_current.pause && pad_current.b1 && pad_current.b2) {
+							/* Black underrun BEFORE open_begin / printf / any open_step. */
+							osd_ur_mask_black(200000u);
+							__dmb();
+							menu_open = true;
+							menu_wait_release = true;
+							menu_baseline_scanline = (current_config.scanlines <= 6u)
+								? current_config.scanlines : 0u;
+							menu_pending_scanline = menu_baseline_scanline;
+							menu_baseline_ntsc = current_config.ntsc_pal_toggle;
+							menu_pending_ntsc = menu_baseline_ntsc;
+							menu_item = 0u;
+							menu_osd_refresh_pending = false;
+							menu_osd_open_pending = true;
+							begin_menu_item(menu_item, menu_pending_scanline, menu_pending_ntsc);
+							printf("menu: open\n");
+						}
+					} else if (menu_wait_release) {
+						/* Do not accept any menu input until the whole open chord is up. */
+						if (!pad_current.pause && !pad_current.b1 && !pad_current.b2) {
+							menu_wait_release = false;
+						}
+					} else if (pause_pressed || b1_pressed || b2_pressed) {
+						/* Close on any of B1/B2/Pause. Values already live from L/R; no revert. */
+						menu_open = false;
+						menu_osd_refresh_pending = false;
+						menu_osd_open_pending = false;
+						if (current_config.scanlines != menu_baseline_scanline
+#ifdef VIDEO_MODE_PAL60
+							|| current_config.ntsc_pal_toggle != menu_baseline_ntsc
+#endif
+						) {
+							/* Dirty: black underrun, flag hide, save, restore red. */
+							menu_close_dirty_save();
+						} else {
+							/* Clean close: flags only - no underrun colour change, no printf. */
+							status_osd_hide();
+						}
+					} else if (left_pressed || right_pressed) {
+						/* Live preview: mode/rate int applies now; OSD glyphs next LATCH. */
+						if (menu_item == 0u) {
+							if (left_pressed) menu_pending_scanline = (menu_pending_scanline == 0u) ? 6u : menu_pending_scanline - 1u;
+							else menu_pending_scanline = (menu_pending_scanline + 1u) % 7u;
+							/* Scanline mode: dvi_set_scanline only  -  never pause DVI. */
+							apply_scanline_mode(menu_pending_scanline, false, false);
+						} else {
+#ifdef VIDEO_MODE_PAL60
+							menu_pending_ntsc = !menu_pending_ntsc;
+							/* Live rate: NTSC_PAL_PIN + skip lines only (no DVI pause/rearm). */
+							apply_video_rate(menu_pending_ntsc, false);
+#endif
+						}
+						if (menu_osd_open_pending || status_osd_menu_open_busy()) {
+							/* Rare: nav during staged open; retarget open buffer. */
+							osd_ur_mask_black(200000u);
+							begin_menu_item(menu_item, menu_pending_scanline, menu_pending_ntsc);
+							menu_osd_open_pending = true;
+							menu_osd_refresh_pending = false;
+						} else {
+							menu_osd_refresh_pending = true;
+						}
+					} else if (up_pressed || down_pressed) {
+#ifdef VIDEO_MODE_PAL60
+						menu_item = (menu_item == 0u) ? 1u : 0u;
+#endif
+						if (menu_osd_open_pending || status_osd_menu_open_busy()) {
+							osd_ur_mask_black(200000u);
+							begin_menu_item(menu_item, menu_pending_scanline, menu_pending_ntsc);
+							menu_osd_open_pending = true;
+							menu_osd_refresh_pending = false;
+						} else {
+							menu_osd_refresh_pending = true;
+						}
+					}
+				}
+
+				pad_previous = pad_current;
+				pad_st = PAD_SR_LATCH;
+				break;
+			}
+		}
 		core0_persist_config_if_due(now);
 	}
 

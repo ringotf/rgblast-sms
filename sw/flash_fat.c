@@ -19,6 +19,7 @@ static uint32_t s_flash_size;
 static uint32_t s_sector_count;
 static bool s_writable = true;
 static bool s_mounted;
+static bool s_direct_program;
 static FATFS s_fs;
 
 // Erase-sector RMW scratch: lazy malloc so HDMI boots do not keep 4 KiB BSS.
@@ -61,6 +62,16 @@ static void __not_in_flash_func(safe_program_cb)(void *param)
 
 static int flash_erase_program(uint32_t offset, const uint8_t *data, uint32_t len)
 {
+	/* DVI-paused persist: core1 is in a RAM tight_loop without
+	 * flash_safe_execute_core_init - use IRQ-masked direct program. */
+	if (s_direct_program) {
+		uint32_t ints = save_and_disable_interrupts();
+		flash_range_erase(offset, len);
+		flash_range_program(offset, data, len);
+		restore_interrupts(ints);
+		return PICO_OK;
+	}
+
 	struct erase_params e = { offset, len };
 	int rc = flash_safe_execute(safe_erase_cb, &e, 2000);
 	if (rc != PICO_OK) {
@@ -134,6 +145,16 @@ void flash_fat_set_writable(bool writable)
 bool flash_fat_is_writable(void)
 {
 	return s_writable;
+}
+
+void flash_fat_set_direct_program(bool direct)
+{
+	s_direct_program = direct;
+}
+
+bool flash_fat_is_mounted(void)
+{
+	return s_mounted;
 }
 
 int flash_fat_disk_init(void)

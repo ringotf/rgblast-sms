@@ -14,7 +14,7 @@
 #include "boot_logo.h"
 #include "hardware/sync.h"
 
-/* Declarations only — do not pull in calloc/free remaps into this TU. */
+/* Declarations only - do not pull in calloc/free remaps into this TU. */
 void boot_logo_png_scratch_begin(void *base, size_t bytes);
 void *boot_logo_png_calloc(size_t nmemb, size_t size);
 void boot_logo_png_free(void *ptr);
@@ -41,6 +41,9 @@ static uint32_t boot_logo_deadline_us = 0;
 static uint8_t status_badge[BOOT_LOGO_BADGE_H][BOOT_LOGO_BADGE_W];
 static volatile bool status_osd_active = false;
 static uint32_t status_osd_deadline_us = 0;
+static uint8_t menu_badge[BOOT_LOGO_BADGE_H][BOOT_LOGO_BADGE_W];
+static volatile bool menu_osd_active = false;
+static uint8_t logo_draw_max_h = BOOT_LOGO_BADGE_H;
 static uint8_t (*logo_glyph_dst)[BOOT_LOGO_BADGE_W] = boot_logo_badge;
 
 /* --- bump allocator (used by pngle.c via -include boot_logo_png_alloc.h) --- */
@@ -100,7 +103,7 @@ void boot_logo_png_free(void *ptr)
 	(void)ptr; /* bump: no-op (arena reset via scratch_begin) */
 }
 
-/* pngle_t (~44KiB) placed in caller scratch — not heap. Release = pngle_reset only. */
+/* pngle_t (~44KiB) placed in caller scratch - not heap. Release = pngle_reset only. */
 
 static pngle_t *logo_pngle_acquire(void *scratch, size_t scratch_bytes, void **bump_base_out, size_t *bump_len_out)
 {
@@ -243,10 +246,19 @@ static const uint8_t *petscii_glyph_rows(char c)
 	static const uint8_t K[8] = { 0x66, 0x6c, 0x78, 0x70, 0x78, 0x6c, 0x66, 0x00 };
 	static const uint8_t E[8] = { 0x7e, 0x60, 0x60, 0x7c, 0x60, 0x60, 0x7e, 0x00 };
 	static const uint8_t Y[8] = { 0x66, 0x66, 0x66, 0x3c, 0x18, 0x18, 0x18, 0x00 };
+	static const uint8_t H[8] = { 0x66, 0x66, 0x66, 0x7e, 0x66, 0x66, 0x66, 0x00 };
 	static const uint8_t D0[8] = { 0x3c, 0x66, 0x6e, 0x76, 0x66, 0x66, 0x3c, 0x00 };
 	static const uint8_t D1[8] = { 0x18, 0x38, 0x18, 0x18, 0x18, 0x18, 0x3c, 0x00 };
 	static const uint8_t D2[8] = { 0x3c, 0x66, 0x06, 0x0c, 0x18, 0x30, 0x7e, 0x00 };
+	static const uint8_t D5[8] = { 0x7e, 0x60, 0x7c, 0x06, 0x06, 0x66, 0x3c, 0x00 };
+	static const uint8_t D6[8] = { 0x1c, 0x30, 0x60, 0x7c, 0x66, 0x66, 0x3c, 0x00 };
 	static const uint8_t D7[8] = { 0x7e, 0x06, 0x0c, 0x18, 0x18, 0x18, 0x18, 0x00 };
+	static const uint8_t UD[8] = { 0x7c, 0x66, 0x66, 0x66, 0x66, 0x66, 0x7c, 0x00 };
+	static const uint8_t COLON[8] = { 0x00, 0x18, 0x18, 0x00, 0x18, 0x18, 0x00, 0x00 };
+	static const uint8_t LT[8] = { 0x0c, 0x18, 0x30, 0x60, 0x30, 0x18, 0x0c, 0x00 };
+	static const uint8_t GT[8] = { 0x30, 0x18, 0x0c, 0x06, 0x0c, 0x18, 0x30, 0x00 };
+	/* Combined up/down chevron: menu cue that Up/Down switch items. */
+	static const uint8_t UDARROW[8] = { 0x18, 0x3c, 0x7e, 0x00, 0x7e, 0x3c, 0x18, 0x00 };
 	static const uint8_t PCT[8] = { 0x62, 0x66, 0x0c, 0x18, 0x30, 0x66, 0x46, 0x00 };
 	static const uint8_t la[8] = { 0x00, 0x00, 0x3c, 0x06, 0x3e, 0x66, 0x3e, 0x00 };
 	static const uint8_t ll[8] = { 0x38, 0x18, 0x18, 0x18, 0x18, 0x18, 0x3c, 0x00 };
@@ -263,6 +275,9 @@ static const uint8_t *petscii_glyph_rows(char c)
 	static const uint8_t lr[8] = { 0x00, 0x00, 0x6c, 0x76, 0x60, 0x60, 0x60, 0x00 };
 	static const uint8_t le[8] = { 0x00, 0x00, 0x3c, 0x66, 0x7e, 0x60, 0x3c, 0x00 };
 	static const uint8_t ly[8] = { 0x00, 0x00, 0x66, 0x66, 0x66, 0x3e, 0x06, 0x3c };
+	static const uint8_t li[8] = { 0x18, 0x00, 0x38, 0x18, 0x18, 0x18, 0x3c, 0x00 };
+	static const uint8_t ln[8] = { 0x00, 0x00, 0x6c, 0x76, 0x66, 0x66, 0x66, 0x00 };
+	static const uint8_t lz[8] = { 0x00, 0x00, 0x7e, 0x0c, 0x18, 0x30, 0x7e, 0x00 };
 	switch (c) {
 	case 'R': return R;
 	case 'G': return G;
@@ -278,10 +293,18 @@ static const uint8_t *petscii_glyph_rows(char c)
 	case 'K': return K;
 	case 'E': return E;
 	case 'Y': return Y;
+	case 'H': return H;
 	case '0': return D0;
 	case '1': return D1;
 	case '2': return D2;
+	case '5': return D5;
+	case '6': return D6;
 	case '7': return D7;
+	case 'D': return UD;
+	case ':': return COLON;
+	case '<': return LT;
+	case '>': return GT;
+	case '^': return UDARROW;
 	case '%': return PCT;
 	case 'a': return la;
 	case 'l': return ll;
@@ -298,6 +321,9 @@ static const uint8_t *petscii_glyph_rows(char c)
 	case 'r': return lr;
 	case 'e': return le;
 	case 'y': return ly;
+	case 'i': return li;
+	case 'n': return ln;
+	case 'z': return lz;
 	default: return NULL;
 	}
 }
@@ -316,7 +342,7 @@ static bool logo_outside_chamfer(int x, int y, int w, int h, int c)
 static void logo_draw_badge(void)
 {
 	const int w = BOOT_LOGO_BADGE_W;
-	const int h = BOOT_LOGO_BADGE_H;
+	const int h = (int)logo_draw_max_h;
 	const int c = BOOT_LOGO_CHAMFER;
 	const int c_in = (c > 1) ? (c - 1) : 0;
 	for (int y = 0; y < h; y++) {
@@ -343,7 +369,7 @@ static void logo_draw_char(int x0, int y0, char c, uint8_t pix6)
 				for (int sx = 0; sx < scale; sx++) {
 					int x = x0 + col * scale + sx;
 					int y = y0 + row * scale + sy;
-					if (x >= 0 && y >= 0 && x < BOOT_LOGO_BADGE_W && y < BOOT_LOGO_BADGE_H) {
+					if (x >= 0 && y >= 0 && x < BOOT_LOGO_BADGE_W && y < (int)logo_draw_max_h) {
 						logo_glyph_dst[y][x] = pix6;
 					}
 				}
@@ -640,7 +666,7 @@ bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes)
 	memcpy(payload + FLASH_LOGO_HDR_SIZE, staging, pix_n);
 
 	if (!logo_flash_commit(payload, payload_len)) {
-		printf("boot logo: flash commit failed — PETSCII badge\n");
+		printf("boot logo: flash commit failed - PETSCII badge\n");
 		fflush(stdout);
 		return false;
 	}
@@ -654,6 +680,8 @@ bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes)
 }
 
 
+static void status_osd_ensure_menu_plate_template(void);
+
 void boot_logo_init(void)
 {
 	if (!boot_logo_custom) {
@@ -661,6 +689,8 @@ void boot_logo_init(void)
 	}
 	boot_logo_deadline_us = 0;
 	boot_logo_active = true;
+	/* Menu plate template built before DVI - open path stays memcpy+glyphs. */
+	status_osd_ensure_menu_plate_template();
 }
 
 bool boot_logo_is_active(void)
@@ -695,6 +725,9 @@ void __not_in_flash_func(boot_logo_composite_scanline)(uint8_t *dst, uint16_t vi
 }
 void status_osd_show(const char *text)
 {
+	if (menu_osd_active) {
+		return;
+	}
 	if (!text) {
 		text = "";
 	}
@@ -729,37 +762,309 @@ void status_osd_show(const char *text)
 
 bool status_osd_is_active(void)
 {
-	return status_osd_active;
+	return status_osd_active || menu_osd_active;
+}
+
+bool status_osd_menu_is_active(void)
+{
+	return menu_osd_active;
+}
+
+static void status_osd_paint_plate(uint8_t (*badge)[BOOT_LOGO_BADGE_W], int h)
+{
+	for (int y = 0; y < h; y++) {
+		for (int x = 0; x < BOOT_LOGO_BADGE_W; x++) {
+			if (badge[y][x] == PIX6_LOGO_BORDER) {
+				badge[y][x] = PIX6_WHITE;
+			} else if (badge[y][x] == PIX6_LOGO_BG) {
+				badge[y][x] = PIX6_BLUE;
+			}
+		}
+	}
+}
+
+/* Last menu string (incl. ^ prefix) for partial glyph rewrite. */
+static char menu_osd_last[BOOT_LOGO_NCHARS + 1];
+
+/* Deferred first-open: spread across quiet/vblank ticks so one step never
+ * starves dim-encode. Publish only at vblank when plate+glyphs are ready,
+ * and only after one extra blank frame (HOLD) so first composite is not mid-spike.
+ * IDLE -> PLATE (memcpy template) -> GLYPHS -> HOLD -> PUBLISH (menu_osd_active=1). */
+typedef enum {
+	MENU_OSD_OPEN_IDLE = 0,
+	MENU_OSD_OPEN_PLATE,
+	MENU_OSD_OPEN_GLYPHS,
+	MENU_OSD_OPEN_HOLD,    /* badge ready; composite still off for one vblank */
+	MENU_OSD_OPEN_PUBLISH,
+} menu_osd_open_phase_t;
+
+static menu_osd_open_phase_t menu_osd_open_phase = MENU_OSD_OPEN_IDLE;
+static char menu_osd_open_buf[BOOT_LOGO_NCHARS + 1];
+
+/* Prebuilt chamfer+blue plate (no glyphs). Built once so open is memcpy+glyphs. */
+static uint8_t menu_plate_template[BOOT_LOGO_BADGE_H][BOOT_LOGO_BADGE_W];
+static bool menu_plate_template_ready;
+
+static void status_osd_ensure_menu_plate_template(void)
+{
+	if (menu_plate_template_ready) {
+		return;
+	}
+	memset(menu_plate_template, BOOT_LOGO_TRANSPARENT, sizeof(menu_plate_template));
+	logo_glyph_dst = menu_plate_template;
+	logo_draw_max_h = BOOT_LOGO_BADGE_H;
+	logo_draw_badge();
+	status_osd_paint_plate(menu_plate_template, BOOT_LOGO_BADGE_H);
+	logo_glyph_dst = boot_logo_badge;
+	menu_plate_template_ready = true;
+}
+
+/* Clear glyph cells [cell0, cell0+ncells) inside the blue plate (no border touch). */
+static void status_osd_fill_text_cells(uint8_t (*badge)[BOOT_LOGO_BADGE_W], int cell0, int ncells)
+{
+	if (ncells <= 0) {
+		return;
+	}
+	if (cell0 < 0) {
+		cell0 = 0;
+	}
+	int x0 = BOOT_LOGO_PAD_X + cell0 * BOOT_LOGO_ADVANCE;
+	int x1 = x0 + ncells * BOOT_LOGO_ADVANCE;
+	const int x_lim = BOOT_LOGO_PAD_X + BOOT_LOGO_TEXT_W;
+	if (x0 >= x_lim) {
+		return;
+	}
+	if (x1 > x_lim) {
+		x1 = x_lim;
+	}
+	const int y0 = BOOT_LOGO_PAD_Y;
+	const int y1 = y0 + BOOT_LOGO_TEXT_H;
+	for (int y = y0; y < y1; y++) {
+		for (int x = x0; x < x1; x++) {
+			badge[y][x] = PIX6_BLUE;
+		}
+	}
+}
+
+static void status_osd_copy_clipped(char *buf, const char *text, uint max_n)
+{
+	uint n = 0;
+	if (!text) {
+		text = "";
+	}
+	for (; text[n] && n < max_n; n++) {
+		buf[n] = text[n];
+	}
+	buf[n] = 0;
+}
+
+void status_osd_show_menu(const char *text)
+{
+	char buf[BOOT_LOGO_NCHARS + 1];
+	/* Front cue: stacked up/down chevron (^ glyph) so Up/Down = switch items. */
+	buf[0] = '^';
+	buf[1] = ' ';
+	status_osd_copy_clipped(buf + 2, text, BOOT_LOGO_NCHARS - 2u);
+
+	/* Live updates require an already-built plate; staged open owns first paint. */
+	if (!menu_osd_active) {
+		status_osd_menu_open_begin(text);
+		return;
+	}
+
+	logo_glyph_dst = menu_badge;
+	logo_draw_max_h = BOOT_LOGO_BADGE_H;
+
+	/*
+	 * Live L/R/U/D: keep chamfer/plate; only rewrite glyph cells that
+	 * changed (or trailing cells when length shrinks).
+	 */
+	uint old_len = 0;
+	uint new_len = 0;
+	while (menu_osd_last[old_len]) {
+		old_len++;
+	}
+	while (buf[new_len]) {
+		new_len++;
+	}
+	uint i = 0;
+	uint lim = (old_len < new_len) ? old_len : new_len;
+	while (i < lim && menu_osd_last[i] == buf[i]) {
+		i++;
+	}
+	uint end = (old_len > new_len) ? old_len : new_len;
+	if (i < end) {
+		status_osd_fill_text_cells(menu_badge, (int)i, (int)(end - i));
+		int x = BOOT_LOGO_PAD_X + (int)i * BOOT_LOGO_ADVANCE;
+		const char *s = buf + i;
+		for (; *s; s++) {
+			logo_draw_char(x, BOOT_LOGO_PAD_Y, *s, PIX6_WHITE);
+			x += BOOT_LOGO_ADVANCE;
+		}
+	}
+
+	memcpy(menu_osd_last, buf, sizeof(menu_osd_last));
+
+	logo_draw_max_h = BOOT_LOGO_BADGE_H;
+	logo_glyph_dst = boot_logo_badge;
+	status_osd_active = false;
+	__dmb();
+}
+
+void status_osd_menu_open_begin(const char *text)
+{
+	menu_osd_open_buf[0] = '^';
+	menu_osd_open_buf[1] = ' ';
+	status_osd_copy_clipped(menu_osd_open_buf + 2, text, BOOT_LOGO_NCHARS - 2u);
+	/* Keep invisible until PUBLISH; composite stays off during build. */
+	menu_osd_active = false;
+	status_osd_active = false;
+	menu_osd_last[0] = 0;
+	menu_osd_open_phase = MENU_OSD_OPEN_PLATE;
+	__dmb();
+}
+
+bool status_osd_menu_open_busy(void)
+{
+	return menu_osd_open_phase != MENU_OSD_OPEN_IDLE;
+}
+
+bool status_osd_menu_open_step(void)
+{
+	/* One phase per call (caller: vblank + dim poll between). Returns true when published. */
+	switch (menu_osd_open_phase) {
+	case MENU_OSD_OPEN_IDLE:
+		return menu_osd_active;
+
+	case MENU_OSD_OPEN_PLATE:
+		/* ~3 KiB template copy only - no glyphs yet. */
+		status_osd_ensure_menu_plate_template();
+		memcpy(menu_badge, menu_plate_template, sizeof(menu_badge));
+		menu_osd_open_phase = MENU_OSD_OPEN_GLYPHS;
+		__dmb();
+		return false;
+
+	case MENU_OSD_OPEN_GLYPHS:
+		logo_glyph_dst = menu_badge;
+		logo_draw_max_h = BOOT_LOGO_BADGE_H;
+		logo_draw_string(BOOT_LOGO_PAD_X, BOOT_LOGO_PAD_Y, menu_osd_open_buf, PIX6_WHITE);
+		memcpy(menu_osd_last, menu_osd_open_buf, sizeof(menu_osd_last));
+		logo_draw_max_h = BOOT_LOGO_BADGE_H;
+		logo_glyph_dst = boot_logo_badge;
+		/* One more vblank with composite off before publish. */
+		menu_osd_open_phase = MENU_OSD_OPEN_HOLD;
+		__dmb();
+		return false;
+
+	case MENU_OSD_OPEN_HOLD:
+		/* Badge ready; still invisible. Next vblank caller enables composite. */
+		menu_osd_open_phase = MENU_OSD_OPEN_PUBLISH;
+		__dmb();
+		return false;
+
+	case MENU_OSD_OPEN_PUBLISH:
+		/* Enable composite only here (caller must be in vblank, not mid-line). */
+		status_osd_active = false;
+		__dmb();
+		menu_osd_active = true;
+		__dmb();
+		menu_osd_open_phase = MENU_OSD_OPEN_IDLE;
+		return true;
+
+	default:
+		menu_osd_open_phase = MENU_OSD_OPEN_IDLE;
+		return menu_osd_active;
+	}
+}
+
+void status_osd_hide(void)
+{
+	/* Flag-only: stop compositing. No badge memset, no buffer clears, no underrun.
+	 * Next open rebuilds off-screen from the plate template before publish. */
+	menu_osd_active = false;
+	status_osd_active = false;
+	__dmb();
+}
+
+/* Chamfer inset for row y: opaque span [lo, BOOT_LOGO_BADGE_W - lo). */
+static inline uint16_t menu_osd_chamfer_lo(uint16_t row)
+{
+	const int c = BOOT_LOGO_CHAMFER;
+	const int h = BOOT_LOGO_BADGE_H;
+	int y = (int)row;
+	int a = c - y;
+	int b = c - (h - 1 - y);
+	int lo = 0;
+	if (a > lo) lo = a;
+	if (b > lo) lo = b;
+	if (lo < 0) lo = 0;
+	return (uint16_t)lo;
 }
 
 void __not_in_flash_func(status_osd_composite_scanline)(uint8_t *dst, uint16_t vis_y, uint16_t width)
 {
-	if (!status_osd_active) {
+	const uint8_t *src_row;
+	uint16_t badge_h;
+
+	if (menu_osd_active) {
+		badge_h = BOOT_LOGO_BADGE_H;
+		if (vis_y < STATUS_OSD_Y) {
+			return;
+		}
+		uint16_t row = (uint16_t)(vis_y - STATUS_OSD_Y);
+		if (row >= badge_h) {
+			return;
+		}
+		src_row = menu_badge[row];
+		/* Menu plate is opaque inside chamfer: one memcpy, no per-pixel test.
+		 * Keeps bright-path OSD cost off the TMDS cliff. */
+		const uint16_t x0 = BOOT_LOGO_MARGIN_X;
+		if (x0 >= width) {
+			return;
+		}
+		uint16_t lo = menu_osd_chamfer_lo(row);
+		uint16_t hi = (uint16_t)(BOOT_LOGO_BADGE_W - lo);
+		if (hi <= lo) {
+			return;
+		}
+		uint16_t n = (uint16_t)(hi - lo);
+		if ((uint32_t)x0 + lo + n > width) {
+			if ((uint32_t)x0 + lo >= width) {
+				return;
+			}
+			n = (uint16_t)(width - x0 - lo);
+		}
+		memcpy(dst + x0 + lo, src_row + lo, n);
 		return;
-	}
-	__dmb();
-	uint32_t until = status_osd_deadline_us;
-	if ((int32_t)(time_us_32() - until) >= 0) {
-		status_osd_active = false;
+	} else if (status_osd_active) {
 		__dmb();
+		uint32_t until = status_osd_deadline_us;
+		if ((int32_t)(time_us_32() - until) >= 0) {
+			status_osd_active = false;
+			__dmb();
+			return;
+		}
+		badge_h = BOOT_LOGO_BADGE_H;
+		if (vis_y < STATUS_OSD_Y) {
+			return;
+		}
+		uint16_t row = (uint16_t)(vis_y - STATUS_OSD_Y);
+		if (row >= badge_h) {
+			return;
+		}
+		src_row = status_badge[row];
+	} else {
 		return;
 	}
-	if (vis_y < BOOT_LOGO_MARGIN_Y) {
-		return;
-	}
-	uint16_t row = (uint16_t)(vis_y - BOOT_LOGO_MARGIN_Y);
-	if (row >= BOOT_LOGO_BADGE_H) {
-		return;
-	}
+
 	const uint16_t x0 = BOOT_LOGO_MARGIN_X;
 	uint16_t n = BOOT_LOGO_BADGE_W;
 	if ((uint32_t)x0 + n > width) {
 		n = (width > x0) ? (uint16_t)(width - x0) : 0;
 	}
-	const uint8_t *src = status_badge[row];
 	uint8_t *out = dst + x0;
 	for (uint16_t x = 0; x < n; x++) {
-		uint8_t p = src[x];
+		uint8_t p = src_row[x];
 		if (p != BOOT_LOGO_TRANSPARENT) {
 			out[x] = p;
 		}

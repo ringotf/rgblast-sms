@@ -66,17 +66,21 @@ typedef struct {
     uint32_t identifier;
     uint32_t version;
     uint32_t ntsc_pal_toggle;
-    uint32_t scanlines; /* 0 off, 1-2 8bpp LUT, 3 black, 4 grey, 5-6 12bpp LUT, 7 blend 70/30 */
+    uint32_t scanlines; /* 0 off, 1-2 RGB6 LUT, 3 black, 4 grey, 5-6 RGB12 LUT, 7 blend; all RGB444 line16 */
 } Config;
 
 extern Config current_config;
+
+/* Primary persistence: FatFS MSC file config.txt (scanlines / rate).
+ * Flash CONFIG_IDENTIFIER/VERSION sector is read once for migration if no file. */
+
 
 //extern const uint8_t __flash_config_start[];
 
 // Flash map inside the 1 MiB firmware reserve (FatFS starts at 0x100000, untouched):
 //   UF2/firmware image must stay below FLASH_LOGO_OFFSET.
 //   [FLASH_LOGO_OFFSET, FLASH_CONFIG_OFFSET)  boot logo slot (hdr + up to 128×128)
-//   [FLASH_CONFIG_OFFSET, 0x100000)           config sector
+//   [FLASH_CONFIG_OFFSET, 0x100000)           legacy flash Config (migrated once to FatFS config.txt)
 #define FLASH_LOGO_OFFSET   0xFA000u
 #define FLASH_CONFIG_OFFSET (0x100000u - 4096u) /* 0xFF000 */
 #define FLASH_LOGO_SIZE     (FLASH_CONFIG_OFFSET - FLASH_LOGO_OFFSET) /* 20 KiB */

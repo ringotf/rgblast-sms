@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 #include "hardware/dma.h"
 #include "hardware/irq.h"
@@ -242,16 +243,21 @@ static inline void __dvi_func_x(_dvi_prepare_scanline_12bpp)(struct dvi_inst *in
 //
 
 uint8_t empty_scanline[320] __attribute__((aligned(4)));
-static uint8_t dim_scanline[320] __attribute__((aligned(4)));
-/* Line scratch only (full 16-bit FB overflows RAM). */
+/* Line scratch only (full 16-bit FB overflows RAM). Dim modes 1-7 use
+ * encode_line16 on core0. Bright stays on the cheap RGB222->8bpp path.
+ */
 static uint16_t encode_line16[320] __attribute__((aligned(4)));
-static uint8_t scanline_lut[64];
-static uint8_t scanline_lut_luma[64];
-/* Modes 5/6: RGB222 -> dimmed RGB444 in low 12 bits (DVI_12BPP_*). */
-static uint16_t scanline_lut16[64];
-static uint16_t scanline_lut16_luma[64];
-/* Mode 7: RGB222 50/30/20 blend of (a,b,black); blend_lut[a][b]. */
+/* All normal modes: RGB222 index -> uint16 RGB444 (DVI_12BPP_* packing). */
+static uint16_t scanline_lut16_off[64];   /* mode 0: identity expand (*5) */
+static uint16_t scanline_lut[64];        /* mode 1: RGB6 Dim ~50% */
+static uint16_t scanline_lut_luma[64];   /* mode 2: RGB6 Luma ~50% */
+static uint16_t scanline_lut16[64];      /* mode 5: RGB12 Dim ~50% */
+static uint16_t scanline_lut16_luma[64]; /* mode 6: RGB12 Luma ~50% */
+/* Mode 7: RGB222 50/30/20 blend; expand via scanline_lut16_off when filling. */
 static uint8_t blend_lut[64][64];
+/* Constant RGB444 for black / grey dim lines (expand of RGB222 0x00 / 0x15). */
+#define RGB444_BLACK 0x0000u
+#define RGB444_GREY  0x0555u
 static struct dvi_inst *dim_job_inst;
 static uint32_t *dim_tmdsbuf;
 static volatile uint32_t dim_job_pending;
@@ -264,7 +270,7 @@ volatile uint32_t dvi_pause_req;
 
 static void __dvi_func(dvi_encode_rgb222_into)(const uint32_t *scanbuf, uint32_t *tmdsbuf, uint pixwidth)
 {
-	/* Bright line: stock RGB222 8bpp (leftshift double, n_pix = pixwidth/4). */
+	/* Legacy 6bpp / 8bpp channel path (still used by _dvi_prepare_scanline_6bpp). */
 	uint words_per_channel = pixwidth / DVI_SYMBOLS_PER_WORD;
 	uint n_pix = pixwidth / 4u;
 	tmds_encode_data_channel_8bpp(scanbuf, tmdsbuf + 0 * words_per_channel, n_pix, DVI_6BPP_BLUE_MSB,  DVI_6BPP_BLUE_LSB );
@@ -272,31 +278,29 @@ static void __dvi_func(dvi_encode_rgb222_into)(const uint32_t *scanbuf, uint32_t
 	tmds_encode_data_channel_8bpp(scanbuf, tmdsbuf + 2 * words_per_channel, n_pix, DVI_6BPP_RED_MSB,   DVI_6BPP_RED_LSB  );
 }
 
-static void __dvi_func(dvi_tmds_encode_line16)(uint32_t *tmdsbuf, uint pixwidth, uint rgb444)
+static void __dvi_func(dvi_tmds_encode_line16)(uint32_t *tmdsbuf, uint pixwidth, const uint16_t *line16)
 {
-	/* encode_line16 already filled; rgb444 uses DVI_12BPP_*, else RGB222 in low bits + DVI_6BPP_*. */
+	/* line16 already filled with RGB444; always 12bpp TMDS. */
 	uint words_per_channel = pixwidth / DVI_SYMBOLS_PER_WORD;
 	uint n_pix = pixwidth / 2u;
-	const uint32_t *pixbuf = (const uint32_t *)encode_line16;
-	if (rgb444) {
-		tmds_encode_data_channel_16bpp(pixbuf, tmdsbuf + 0 * words_per_channel, n_pix, DVI_12BPP_BLUE_MSB,  DVI_12BPP_BLUE_LSB );
-		tmds_encode_data_channel_16bpp(pixbuf, tmdsbuf + 1 * words_per_channel, n_pix, DVI_12BPP_GREEN_MSB, DVI_12BPP_GREEN_LSB);
-		tmds_encode_data_channel_16bpp(pixbuf, tmdsbuf + 2 * words_per_channel, n_pix, DVI_12BPP_RED_MSB,   DVI_12BPP_RED_LSB  );
-	} else {
-		tmds_encode_data_channel_16bpp(pixbuf, tmdsbuf + 0 * words_per_channel, n_pix, DVI_6BPP_BLUE_MSB,  DVI_6BPP_BLUE_LSB );
-		tmds_encode_data_channel_16bpp(pixbuf, tmdsbuf + 1 * words_per_channel, n_pix, DVI_6BPP_GREEN_MSB, DVI_6BPP_GREEN_LSB);
-		tmds_encode_data_channel_16bpp(pixbuf, tmdsbuf + 2 * words_per_channel, n_pix, DVI_6BPP_RED_MSB,   DVI_6BPP_RED_LSB  );
+	const uint32_t *pixbuf = (const uint32_t *)line16;
+	tmds_encode_data_channel_16bpp(pixbuf, tmdsbuf + 0 * words_per_channel, n_pix, DVI_12BPP_BLUE_MSB,  DVI_12BPP_BLUE_LSB );
+	tmds_encode_data_channel_16bpp(pixbuf, tmdsbuf + 1 * words_per_channel, n_pix, DVI_12BPP_GREEN_MSB, DVI_12BPP_GREEN_LSB);
+	tmds_encode_data_channel_16bpp(pixbuf, tmdsbuf + 2 * words_per_channel, n_pix, DVI_12BPP_RED_MSB,   DVI_12BPP_RED_LSB  );
+}
+
+static inline void fill_line16_from_lut(uint16_t *dst, const uint8_t *pix, const uint16_t *lut, uint n)
+{
+	for (uint i = 0; i < n; i++) {
+		dst[i] = lut[pix[i]];
 	}
 }
 
-static void __dvi_func(dvi_encode_rgb222_dim16_into)(const uint32_t *scanbuf, uint32_t *tmdsbuf, uint pixwidth)
+static inline void fill_line16_const(uint16_t *dst, uint16_t rgb444, uint n)
 {
-	/* Modes 0-4: zero-extend RGB222 bytes into encode_line16, encode with 6BPP masks. */
-	const uint8_t *src = (const uint8_t *)scanbuf;
-	for (uint i = 0; i < 320u; i++) {
-		encode_line16[i] = (uint16_t)src[i];
+	for (uint i = 0; i < n; i++) {
+		dst[i] = rgb444;
 	}
-	dvi_tmds_encode_line16(tmdsbuf, pixwidth, 0);
 }
 
 static uint32_t *__dvi_func(dvi_encode_rgb222_line)(struct dvi_inst *inst, const uint32_t *scanbuf)
@@ -307,19 +311,11 @@ static uint32_t *__dvi_func(dvi_encode_rgb222_line)(struct dvi_inst *inst, const
 	return tmdsbuf;
 }
 
-static uint32_t *__dvi_func(dvi_encode_rgb222_dim16_line)(struct dvi_inst *inst, const uint32_t *scanbuf)
+static uint32_t *__dvi_func(dvi_encode_prepared_line16)(struct dvi_inst *inst, const uint16_t *line16)
 {
 	uint32_t *tmdsbuf = NULL;
 	queue_remove_blocking_u32(&inst->q_tmds_free, &tmdsbuf);
-	dvi_encode_rgb222_dim16_into(scanbuf, tmdsbuf, inst->timing->h_active_pixels);
-	return tmdsbuf;
-}
-
-static uint32_t *__dvi_func(dvi_encode_prepared_line16)(struct dvi_inst *inst, uint rgb444)
-{
-	uint32_t *tmdsbuf = NULL;
-	queue_remove_blocking_u32(&inst->q_tmds_free, &tmdsbuf);
-	dvi_tmds_encode_line16(tmdsbuf, inst->timing->h_active_pixels, rgb444);
+	dvi_tmds_encode_line16(tmdsbuf, inst->timing->h_active_pixels, line16);
 	return tmdsbuf;
 }
 
@@ -376,22 +372,29 @@ void __dvi_func(dvi_scanbuf_main_12bpp)(struct dvi_inst *inst) {
 
 static void scanline_lut_init(void)
 {
+	/* Rebuild all RGB444 LUTs (boot; later brightness/contrast can call again). */
 	for (uint p = 0; p < 64u; p++) {
 		uint r = (p >> 4) & 3u;
 		uint g = (p >> 2) & 3u;
 		uint b = p & 3u;
 
-		/* Mode 1: per-channel ~70% (1 collapses to 0). */
-		uint r_ch = (r * 7u) / 10u;
-		uint g_ch = (g * 7u) / 10u;
-		uint b_ch = (b * 7u) / 10u;
-		scanline_lut[p] = (uint8_t)((r_ch << 4) | (g_ch << 2) | b_ch);
+		/* Clean RGB222 -> RGB444 expand (0,1,2,3 -> 0,5,10,15). */
+		uint r4 = r * 5u;
+		uint g4 = g * 5u;
+		uint b4 = b * 5u;
+		scanline_lut16_off[p] = (uint16_t)((r4 << 8) | (g4 << 4) | b4);
 
-		/* Mode 2: ~70% luma, then scale RGB to keep ratios (green-weighted). */
+		/* Mode 1: ~50% per-channel curve (2-bit), then expand. */
+		uint r_ch = (r * 5u) / 10u;
+		uint g_ch = (g * 5u) / 10u;
+		uint b_ch = (b * 5u) / 10u;
+		scanline_lut[p] = (uint16_t)((r_ch * 5u << 8) | (g_ch * 5u << 4) | (b_ch * 5u));
+
+		/* Mode 2: ~50% luma curve (2-bit), then expand. */
 		uint y = 2u * r + 5u * g + b; /* 0..24 */
 		uint r_l = 0, g_l = 0, b_l = 0;
 		if (y != 0u) {
-			uint y2 = (y * 7u) / 10u;
+			uint y2 = (y * 5u) / 10u;
 			r_l = (r * y2 + y / 2u) / y;
 			g_l = (g * y2 + y / 2u) / y;
 			b_l = (b * y2 + y / 2u) / y;
@@ -399,22 +402,18 @@ static void scanline_lut_init(void)
 			if (g_l > 3u) g_l = 3u;
 			if (b_l > 3u) b_l = 3u;
 		}
-		scanline_lut_luma[p] = (uint8_t)((r_l << 4) | (g_l << 2) | b_l);
+		scanline_lut_luma[p] = (uint16_t)((r_l * 5u << 8) | (g_l * 5u << 4) | (b_l * 5u));
 
-		/* Modes 5/6: expand RGB222 -> RGB444 (*5), dim in 4-bit space, pack 12bpp. */
-		uint r4 = r * 5u;
-		uint g4 = g * 5u;
-		uint b4 = b * 5u;
-
-		uint r5 = (r4 * 7u) / 10u;
-		uint g5 = (g4 * 7u) / 10u;
-		uint b5 = (b4 * 7u) / 10u;
+		/* Modes 5/6: expand then ~50% in 4-bit space (unchanged). */
+		uint r5 = (r4 * 5u) / 10u;
+		uint g5 = (g4 * 5u) / 10u;
+		uint b5 = (b4 * 5u) / 10u;
 		scanline_lut16[p] = (uint16_t)((r5 << 8) | (g5 << 4) | b5);
 
 		uint y4 = 2u * r4 + 5u * g4 + b4; /* 0..120 */
 		uint r6 = 0, g6 = 0, b6 = 0;
 		if (y4 != 0u) {
-			uint y4d = (y4 * 7u) / 10u;
+			uint y4d = (y4 * 5u) / 10u;
 			r6 = (r4 * y4d + y4 / 2u) / y4;
 			g6 = (g4 * y4d + y4 / 2u) / y4;
 			b6 = (b4 * y4d + y4 / 2u) / y4;
@@ -425,7 +424,7 @@ static void scanline_lut_init(void)
 		scanline_lut16_luma[p] = (uint16_t)((r6 << 8) | (g6 << 4) | b6);
 	}
 
-	/* Mode 7: precompute RGB222 50/30/20 blend of (a,b) toward black. */
+	/* Mode 7: precompute RGB222 50/30/20 blend; filled via off LUT expand. */
 	for (uint a = 0; a < 64u; a++) {
 		for (uint b = 0; b < 64u; b++) {
 			uint r = (((a >> 4) & 3u) * 5u + ((b >> 4) & 3u) * 3u) / 10u;
@@ -451,62 +450,38 @@ void inline __dvi_func(dvi_poll_dim_encode)(uint8_t *scanbuf1)
 			(uint32_t)dim_line_index * (uint32_t)pixels_in_scanline;
     const uint8_t *pix = line;
 
-	uint use_12bpp = 0;
-	uint use_prepared6 = 0;
-	if (boot_logo_is_active()) {
-		memcpy(dim_scanline, pix, pixels_in_scanline);
-	} else if (mode == 1) {
-		for (uint i = 0; i < (uint)pixels_in_scanline; i++) {
-			dim_scanline[i] = scanline_lut[pix[i] & 0x3fu];
-		}
-	} else if (mode == 2) {
-		for (uint i = 0; i < (uint)pixels_in_scanline; i++) {
-			dim_scanline[i] = scanline_lut_luma[pix[i] & 0x3fu];
-		}
-	} else if (mode == 3) {
-		memset(dim_scanline, 0x00, pixels_in_scanline);
-	} else if (mode == 4) {
-		memset(dim_scanline, 0x15, pixels_in_scanline);
-	} else if (mode == 5) {
-		/* 16-bit linear ~70% dim LUT -> encode_line16 (RGB444). */
-		for (uint i = 0; i < (uint)pixels_in_scanline; i++) {
-			encode_line16[i] = scanline_lut16[pix[i] & 0x3fu];
-		}
-		use_12bpp = 1;
-	} else if (mode == 6) {
-		/* 16-bit luma ~70% dim LUT -> encode_line16 (RGB444). */
-		for (uint i = 0; i < (uint)pixels_in_scanline; i++) {
-			encode_line16[i] = scanline_lut16_luma[pix[i] & 0x3fu];
-		}
-		use_12bpp = 1;
-	} else if (mode == 7) {
-		/* Blend fused into encode_line16; skip dim OSD like modes 5/6. */
-		const uint8_t *nbr = dim_pix_next ? dim_pix_next : pix;
-		for (uint i = 0; i < (uint)pixels_in_scanline; i++) {
-			encode_line16[i] = blend_lut[pix[i] & 0x3fu][nbr[i] & 0x3fu];
-		}
-		use_prepared6 = 1;
-	} else {
-		memcpy(dim_scanline, pix, pixels_in_scanline);
-	}
-
-	/* Dim OSD: stamp 8bpp dims only. Modes 5/6/7 already spend the line on
-	 * LUT/prepared-line16 prep + encode; the RGB222->RGB444 badge convert
-	 * tipped TMDS underrun (solid red). Bright-path stamp still shows the badge. */
-	if (status_osd_is_active() && !use_12bpp && !use_prepared6) {
-		status_osd_composite_scanline(dim_scanline, (uint16_t)dim_line_index,
-			(uint16_t)pixels_in_scanline);
-	}
-
+	/* Dim: modes 1-7 use RGB444 LUT -> 12bpp TMDS. Mode 0 / boot logo
+	 * identity stay on fast 8bpp (software double) - bright is also 8bpp.
+	 * Status/menu OSD is core1 bright-path only; dim lines stay bare. */
 	uint32_t id = dim_job_id;
 	dim_job_pending = 0;
 	static uint32_t *buf;
-	if (use_12bpp) {
-		buf = dvi_encode_prepared_line16(dim_job_inst, 1);
-	} else if (use_prepared6) {
-		buf = dvi_encode_prepared_line16(dim_job_inst, 0);
+
+	if (boot_logo_is_active() || mode == 0) {
+		/* Off / logo: cheap 8bpp match bright (avoid dual 12bpp underrun). */
+		buf = dvi_encode_rgb222_line(dim_job_inst, (const uint32_t *)pix);
 	} else {
-		buf = dvi_encode_rgb222_dim16_line(dim_job_inst, (const uint32_t *)dim_scanline);
+		if (mode == 1) {
+			fill_line16_from_lut(encode_line16, pix, scanline_lut, (uint)pixels_in_scanline);
+		} else if (mode == 2) {
+			fill_line16_from_lut(encode_line16, pix, scanline_lut_luma, (uint)pixels_in_scanline);
+		} else if (mode == 3) {
+			fill_line16_const(encode_line16, RGB444_BLACK, (uint)pixels_in_scanline);
+		} else if (mode == 4) {
+			fill_line16_const(encode_line16, RGB444_GREY, (uint)pixels_in_scanline);
+		} else if (mode == 5) {
+			fill_line16_from_lut(encode_line16, pix, scanline_lut16, (uint)pixels_in_scanline);
+		} else if (mode == 6) {
+			fill_line16_from_lut(encode_line16, pix, scanline_lut16_luma, (uint)pixels_in_scanline);
+		} else if (mode == 7) {
+			const uint8_t *nbr = dim_pix_next ? dim_pix_next : pix;
+			for (uint i = 0; i < (uint)pixels_in_scanline; i++) {
+				encode_line16[i] = scanline_lut16_off[blend_lut[pix[i]][nbr[i]]];
+			}
+		} else {
+			fill_line16_from_lut(encode_line16, pix, scanline_lut16_off, (uint)pixels_in_scanline);
+		}
+		buf = dvi_encode_prepared_line16(dim_job_inst, encode_line16);
 	}
 	__dmb();
 	if (id != dim_job_id) {
@@ -541,11 +516,9 @@ static void dvi_recycle_tmds_buffers(struct dvi_inst *inst)
 
 static void inline __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t *pix, const uint8_t *pix_next)
 {
-	/* Dual-core hybrid retest: bright 8bpp on core1, dim 16bpp on core0 when
-	 * scanlines on; handoff wait capped at ~40us (~1 HDMI line). */
+	/* Dual-core hybrid: cheap bright RGB222/8bpp on core1,
+	 * dim LUT16/12bpp on core0. */
 	uint32_t *bright;
-	uint32_t *tmdsbuf;
-	uint32_t mode = inst->scanline_mode;
 
 	if (dvi_pause_req == 1) {
 		return;
@@ -587,7 +560,6 @@ static void inline __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const u
 		tight_loop_contents();
 	}
 
-	uint32_t t0 = time_us_32();
 	while (!dim_job_done) {
 		if (dvi_pause_req == 1) {
 			dim_job_id++;
@@ -595,27 +567,6 @@ static void inline __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const u
 			dim_job_pending = 0;
 			return;
 		}
-		/* ~1 HDMI line @480p; 250us was ~8 lines and digs a deep underrun hole */
-		/*if ((uint32_t)(time_us_32() - t0) > 50u) 
-        {
-			dim_job_id++;
-			__dmb();
-			dim_job_pending = 0;
-			tmdsbuf = NULL;
-			while (!queue_try_remove_u32(&inst->q_tmds_free, &tmdsbuf)) {
-				if (dvi_pause_req == 1) {
-					return;
-				}
-				tight_loop_contents();
-			}
-			//if (mode == 0) {
-			//	dvi_encode_rgb222_into((const uint32_t *)dim_scanline, tmdsbuf, inst->timing->h_active_pixels);
-			//} else {
-			//	dvi_encode_rgb222_dim16_into((const uint32_t *)dim_scanline, tmdsbuf, inst->timing->h_active_pixels);
-			//}
-			//dim_tmdsbuf = tmdsbuf;
-			break;
-		}*/
 		tight_loop_contents();
 	}
     
@@ -638,15 +589,21 @@ void dvi_sms_prefill(struct dvi_inst *inst, uint8_t *fb, uint n_lines)
 		const uint8_t *pix_next = (y + 1u < (uint)sms_pixel_height)
 			? fb + (y + 1u) * (uint)pixels_in_scanline
 			: NULL;
-		if (boot_logo_is_active() || status_osd_is_active()) {
-			memcpy(empty_scanline, pix, pixels_in_scanline);
-			if (boot_logo_is_active()) {
-				boot_logo_composite_scanline(empty_scanline, (uint16_t)y, sms_pixel_width);
+		{
+			const bool logo = boot_logo_is_active();
+			const bool osd = status_osd_is_active()
+				&& (uint16_t)y >= (uint16_t)STATUS_OSD_Y
+				&& (uint16_t)y < (uint16_t)(STATUS_OSD_Y + BOOT_LOGO_BADGE_H);
+			if (logo || osd) {
+				memcpy(empty_scanline, pix, pixels_in_scanline);
+				if (logo) {
+					boot_logo_composite_scanline(empty_scanline, (uint16_t)y, sms_pixel_width);
+				}
+				if (osd) {
+					status_osd_composite_scanline(empty_scanline, (uint16_t)y, sms_pixel_width);
+				}
+				pix = empty_scanline;
 			}
-			if (status_osd_is_active()) {
-				status_osd_composite_scanline(empty_scanline, (uint16_t)y, sms_pixel_width);
-			}
-			pix = empty_scanline;
 		}
 		dim_line_index = y;
 		dvi_sms_queue_line(inst, pix, pix_next);
@@ -756,6 +713,7 @@ void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_sms)(struct dvi_inst *inst, uint8
 	while (1) {
 		/* Pause as soon as core0 asks — do not wait for y==0 if we were blocked mid-frame. */
 		if (dvi_pause_req == 1) {
+			printf("dvi: pause ack stop (req 1->2)\n");
 			dvi_stop(inst);
 			dvi_recycle_tmds_buffers(inst);
 			__dmb();
@@ -764,11 +722,13 @@ void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_sms)(struct dvi_inst *inst, uint8
 			while (dvi_pause_req != 3) {
 				tight_loop_contents();
 			}
+			printf("dvi: pause resume (req 3) prefill+start\n");
 			dvi_sms_prefill(inst, curr_framebuffer, 3);
 			dvi_start(inst);
 			__dmb();
 			dvi_pause_req = 0;
 			__dmb();
+			printf("dvi: pause clear (req=0)\n");
 			y = 3;
 			continue;
 		}
@@ -779,15 +739,21 @@ void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_sms)(struct dvi_inst *inst, uint8
 		const uint8_t *pix_next = ((uint32_t)y + 1u < (uint32_t)src_lines)
 			? curr_framebuffer + ((uint32_t)y + 1u) * (uint32_t)pixels_in_scanline
 			: NULL;
-		if (boot_logo_is_active() || status_osd_is_active()) {
-			memcpy(empty_scanline, line, pixels_in_scanline);
-			if (boot_logo_is_active()) {
-				boot_logo_composite_scanline(empty_scanline, y, sms_pixel_width);
+		{
+			const bool logo = boot_logo_is_active();
+			const bool osd = status_osd_is_active()
+				&& y >= (uint16_t)STATUS_OSD_Y
+				&& y < (uint16_t)(STATUS_OSD_Y + BOOT_LOGO_BADGE_H);
+			if (logo || osd) {
+				memcpy(empty_scanline, line, pixels_in_scanline);
+				if (logo) {
+					boot_logo_composite_scanline(empty_scanline, y, sms_pixel_width);
+				}
+				if (osd) {
+					status_osd_composite_scanline(empty_scanline, y, sms_pixel_width);
+				}
+				pix = empty_scanline;
 			}
-			if (status_osd_is_active()) {
-				status_osd_composite_scanline(empty_scanline, y, sms_pixel_width);
-			}
-			pix = empty_scanline;
 		}
         
         dim_line_index = y;
@@ -849,7 +815,7 @@ static void __dvi_func(dvi_dma_irq_handler)(struct dvi_inst *inst) {
                         inst->tmds_buf_release[0] = tmdsbuf;
                     }
                 } else {
-                    // No valid scanline was ready (generates solid red scanline)
+                    // No valid scanline was ready (solid underrun colour; default red, see dvi_set_underrun_rgb)
                     tmdsbuf = NULL;
                     if (inst->timing_state.v_ctr % inst->vertical_repeat == inst->vertical_repeat - 1) {
                         ++inst->late_scanline_ctr;

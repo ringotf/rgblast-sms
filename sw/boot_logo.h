@@ -11,7 +11,7 @@
 #define BOOT_LOGO_ADVANCE     (BOOT_LOGO_FONT_W * BOOT_LOGO_SCALE)
 #define BOOT_LOGO_MARGIN_X    4
 #define BOOT_LOGO_MARGIN_Y    4
-#define BOOT_LOGO_NCHARS      11
+#define BOOT_LOGO_NCHARS      26
 #define BOOT_LOGO_PAD_X       4
 #define BOOT_LOGO_PAD_Y       3
 #define BOOT_LOGO_CHAMFER     2
@@ -19,6 +19,8 @@
 #define BOOT_LOGO_TEXT_H      (BOOT_LOGO_FONT_H * BOOT_LOGO_SCALE)
 #define BOOT_LOGO_BADGE_W     (BOOT_LOGO_TEXT_W + 2 * BOOT_LOGO_PAD_X)
 #define BOOT_LOGO_BADGE_H     (BOOT_LOGO_TEXT_H + 2 * BOOT_LOGO_PAD_Y)
+/* Status/menu OSD: bottom-aligned in the 240-line SMS frame. */
+#define STATUS_OSD_Y         (240 - BOOT_LOGO_BADGE_H)
 /* Decoded PNG staging uses IMAGE_DATA scratch; pixels persist in firmware flash. */
 #define BOOT_LOGO_PNG_MAX_W   128
 #define BOOT_LOGO_PNG_MAX_H   128
@@ -67,3 +69,17 @@ void boot_logo_composite_scanline(uint8_t *dst, uint16_t vis_y, uint16_t width);
 void status_osd_show(const char *text);
 bool status_osd_is_active(void);
 void status_osd_composite_scanline(uint8_t *dst, uint16_t vis_y, uint16_t width);
+
+/* Persistent single-line settings menu overlay (no auto-expiry). Same blue plate.
+ * Live L/R/U/D: status_osd_show_menu() does a partial glyph rewrite when already active.
+ * First open: status_osd_menu_open_begin() then status_osd_menu_open_step() across
+ * quiet/vblank ticks (plate memcpy -> glyphs -> hold -> publish); composites only when complete.
+ * Publish (menu_osd_active=1) must only run in vertical blank, never mid-active-line.
+ * Menu composite uses opaque chamfer-span memcpy (no per-pixel test on bright path).
+ * Hide: flags only (menu_osd_active/status_osd_active=0 + dmb); no memset/underrun. */
+void status_osd_show_menu(const char *text);
+void status_osd_menu_open_begin(const char *text);
+bool status_osd_menu_open_step(void); /* true when build finished (menu active) */
+bool status_osd_menu_open_busy(void);
+void status_osd_hide(void);
+bool status_osd_menu_is_active(void);

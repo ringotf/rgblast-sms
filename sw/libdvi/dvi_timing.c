@@ -250,20 +250,44 @@ const uint32_t __dvi_const(dvi_ctrl_syms)[4] = {
 	0xaaeab
 };
 
-// Output solid red scanline if we are given NULL for tmdsbuff
+/* Late-scanline / underrun filler (dma_list_error, solid=0). Default solid red.
+ * Lane order matches TMDS: 0=blue, 1=green, 2=red. Dual-symbol words for 0x00 / 0xfc.
+ * Mutable so save_config (etc.) can swap to black and restore red. */
 #if DVI_SYMBOLS_PER_WORD == 2
+#define DVI_TMDS_SYM_BLACK 0x7fd00u /* 0x00, 0x00 */
+#define DVI_TMDS_SYM_FULL  0xbfa01u /* 0xfc, 0xfc */
 static uint32_t __dvi_const(empty_scanline_tmds)[3] = {
-	0x7fd00u, // 0x00, 0x00
-	0x7fd00u, // 0x00, 0x00
-	0xbfa01u  // 0xfc, 0xfc
+	DVI_TMDS_SYM_BLACK, /* blue off */
+	DVI_TMDS_SYM_BLACK, /* green off */
+	DVI_TMDS_SYM_FULL   /* red on */
 };
 #else
 static uint32_t __attribute__((aligned(8))) __dvi_const(empty_scanline_tmds)[6] = {
-	0x100u, 0x1ffu, // 0x00, 0x00
-	0x100u, 0x1ffu, // 0x00, 0x00
-	0x201u, 0x2feu  // 0xfc, 0xfc
+	0x100u, 0x1ffu, /* blue 0x00 */
+	0x100u, 0x1ffu, /* green 0x00 */
+	0x201u, 0x2feu  /* red 0xfc */
 };
 #endif
+
+/* Non-zero channel -> full TMDS; zero -> black. Affects dma_list_error immediately. */
+void dvi_set_underrun_rgb(uint8_t r, uint8_t g, uint8_t b)
+{
+#if DVI_SYMBOLS_PER_WORD == 2
+	empty_scanline_tmds[0] = b ? DVI_TMDS_SYM_FULL : DVI_TMDS_SYM_BLACK;
+	empty_scanline_tmds[1] = g ? DVI_TMDS_SYM_FULL : DVI_TMDS_SYM_BLACK;
+	empty_scanline_tmds[2] = r ? DVI_TMDS_SYM_FULL : DVI_TMDS_SYM_BLACK;
+#else
+	/* One symbol per word: even/odd pair per lane. */
+	static const uint32_t black_pair[2] = { 0x100u, 0x1ffu };
+	static const uint32_t full_pair[2]  = { 0x201u, 0x2feu };
+	const uint32_t *bp = b ? full_pair : black_pair;
+	const uint32_t *gp = g ? full_pair : black_pair;
+	const uint32_t *rp = r ? full_pair : black_pair;
+	empty_scanline_tmds[0] = bp[0]; empty_scanline_tmds[1] = bp[1];
+	empty_scanline_tmds[2] = gp[0]; empty_scanline_tmds[3] = gp[1];
+	empty_scanline_tmds[4] = rp[0]; empty_scanline_tmds[5] = rp[1];
+#endif
+}
 
 // Black
 static uint32_t __dvi_const(black_scanline_tmds)[3] = {

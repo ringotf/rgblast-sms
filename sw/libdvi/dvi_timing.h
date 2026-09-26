@@ -138,6 +138,10 @@ void dvi_setup_scanline_for_active_with_audio(const struct dvi_timing *t, const 
 
 void dvi_update_scanline_data_dma(const struct dvi_timing *t, const uint32_t *tmdsbuf, struct dvi_scanline_dma_list *l, bool audio);
 
+/* Late-scanline underrun solid colour (dma_list_error). Non-zero = full, zero = black per channel.
+ * Default at init is red (r=1,g=0,b=0). Swap to blue around flash save while DVI runs. */
+void dvi_set_underrun_rgb(uint8_t r, uint8_t g, uint8_t b);
+
 inline uint32_t dvi_timing_get_pixel_clock(const struct dvi_timing *t) { return t->bit_clk_khz * 100; }
 uint32_t dvi_timing_get_pixels_per_frame(const struct dvi_timing *t);
 uint32_t dvi_timing_get_pixels_per_line(const struct dvi_timing *t);

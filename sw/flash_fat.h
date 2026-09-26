@@ -36,6 +36,10 @@ bool flash_fat_ensure_formatted(void);
 void flash_fat_set_writable(bool writable);
 bool flash_fat_is_writable(void);
 
+// When true, FatFS writes use IRQ-masked flash_range_* (DVI-paused persist).
+void flash_fat_set_direct_program(bool direct);
+bool flash_fat_is_mounted(void);
+
 #ifdef __cplusplus
 }
 #endif
