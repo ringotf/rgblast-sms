@@ -4428,7 +4428,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "Micro \"Video Out\" Type D Ribbon Connector"
+		(property "Value" "Micro \"Video Out\" Type D"
 			(at -9.398 40.386 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4503,31 +4503,6 @@
 				)
 				(fill
 					(type background)
-				)
-			)
-			(polyline
-				(pts
-					(xy 0 7.62) (xy 3.81 7.62) (xy 5.715 5.715) (xy 5.715 -5.715) (xy 3.81 -7.62) (xy 0 -7.62) (xy 0 7.62)
-				)
-				(stroke
-					(width 0.635)
-					(type default)
-				)
-				(fill
-					(type none)
-				)
-			)
-			(polyline
-				(pts
-					(xy 1.905 6.35) (xy 3.175 6.35) (xy 3.81 5.715) (xy 3.81 -5.715) (xy 3.175 -6.35) (xy 1.905 -6.35)
-					(xy 1.905 5.715)
-				)
-				(stroke
-					(width 0.254)
-					(type default)
-				)
-				(fill
-					(type outline)
 				)
 			)
 		)

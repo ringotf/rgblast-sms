@@ -6191,7 +6191,7 @@
 	)
 	(text "Pro-Micro RP2040"
 		(exclude_from_sim no)
-		(at 143.764 100.33 0)
+		(at 141.224 123.952 90)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -6520,6 +6520,12 @@
 		(uuid "6203911e-19f6-49b3-a7b0-affd61f00725")
 	)
 	(junction
+		(at 161.29 209.55)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "624d65a6-330d-4588-986e-c50ca972c6a6")
+	)
+	(junction
 		(at 231.14 158.75)
 		(diameter 0)
 		(color 0 0 0 0)
@@ -6586,6 +6592,12 @@
 		(uuid "7dca2aae-fdd2-496a-8c97-06565ed82e0c")
 	)
 	(junction
+		(at 147.32 257.81)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "82598737-bf98-412c-852e-8ad7b88f732e")
+	)
+	(junction
 		(at 31.75 170.18)
 		(diameter 0)
 		(color 0 0 0 0)
@@ -6632,12 +6644,6 @@
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "9a73e172-2811-48cf-b409-c422226de0fa")
-	)
-	(junction
-		(at 161.29 208.28)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "9cedd944-20a6-43c1-aa4d-7a3ec04dfac9")
 	)
 	(junction
 		(at 236.22 83.82)
@@ -6736,6 +6742,12 @@
 		(uuid "dba65c89-e3ed-4ad1-a3f7-87644b253332")
 	)
 	(junction
+		(at 116.84 217.17)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "dc9d1363-8ae9-4f2d-8559-5681c7055d7e")
+	)
+	(junction
 		(at 218.44 17.78)
 		(diameter 0)
 		(color 0 0 0 0)
@@ -6792,10 +6804,6 @@
 		(uuid "18e790c8-0505-4443-bc81-864adb4ec794")
 	)
 	(no_connect
-		(at 143.51 102.87)
-		(uuid "50bd1b2a-f58e-4f9a-b102-03d493548eb5")
-	)
-	(no_connect
 		(at 261.62 63.5)
 		(uuid "54f09323-2580-4c5f-9802-46abea6bf691")
 	)
@@ -6812,16 +6820,12 @@
 		(uuid "720bed63-17bb-44f3-9c3d-6784dcef9449")
 	)
 	(no_connect
+		(at 170.18 125.73)
+		(uuid "8060e0bc-a46b-4d3c-9d4b-a6b65f4720d1")
+	)
+	(no_connect
 		(at 228.6 66.04)
 		(uuid "81601b5e-b262-4cc4-b21e-d0a98cceae17")
-	)
-	(no_connect
-		(at 148.59 102.87)
-		(uuid "a7b2fcf5-123e-4603-8923-41a4dc0a35f7")
-	)
-	(no_connect
-		(at 146.05 102.87)
-		(uuid "ae33621b-402d-4424-a948-04dcad8bf9e4")
 	)
 	(no_connect
 		(at 228.6 63.5)
@@ -6830,6 +6834,14 @@
 	(no_connect
 		(at 261.62 66.04)
 		(uuid "ccc7621c-b7a7-4d81-85c6-a740a01e5c2e")
+	)
+	(no_connect
+		(at 158.75 125.73)
+		(uuid "eb06d183-683c-446d-8e83-8eebab4d664c")
+	)
+	(no_connect
+		(at 173.99 219.71)
+		(uuid "f2b22e28-482b-4ce2-896c-90432e9193d3")
 	)
 	(no_connect
 		(at 228.6 71.12)
@@ -6887,6 +6899,26 @@
 	)
 	(wire
 		(pts
+			(xy 93.98 224.79) (xy 97.79 224.79)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "0620fd52-d049-4686-8f87-5c3632bc15fa")
+	)
+	(wire
+		(pts
+			(xy 143.51 101.6) (xy 143.51 102.87)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "06e77371-8055-478f-bba8-93d0b3e61059")
+	)
+	(wire
+		(pts
 			(xy 245.11 148.59) (xy 245.11 143.51)
 		)
 		(stroke
@@ -6907,16 +6939,6 @@
 	)
 	(wire
 		(pts
-			(xy 186.69 237.49) (xy 186.69 257.81)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "09070808-3634-4211-b6c0-e5346e93b686")
-	)
-	(wire
-		(pts
 			(xy 266.7 148.59) (xy 266.7 143.51)
 		)
 		(stroke
@@ -6934,6 +6956,16 @@
 			(type default)
 		)
 		(uuid "0a35ca87-079c-463c-a361-0a0631b44810")
+	)
+	(wire
+		(pts
+			(xy 143.51 224.79) (xy 148.59 224.79)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "0af793ec-d92a-4eb7-98b1-2ff5f39d5235")
 	)
 	(wire
 		(pts
@@ -7077,6 +7109,16 @@
 	)
 	(wire
 		(pts
+			(xy 116.84 217.17) (xy 116.84 257.81)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "17004f71-80a8-47ee-aca3-73150b5ebd1c")
+	)
+	(wire
+		(pts
 			(xy 238.76 27.94) (xy 271.78 27.94)
 		)
 		(stroke
@@ -7084,6 +7126,16 @@
 			(type default)
 		)
 		(uuid "1731fb21-15a5-489d-89a4-d1a3209e6b95")
+	)
+	(wire
+		(pts
+			(xy 143.51 222.25) (xy 148.59 222.25)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "190d3459-f945-448a-95f3-f7d59b064aab")
 	)
 	(wire
 		(pts
@@ -7104,6 +7156,16 @@
 			(type default)
 		)
 		(uuid "19bc6c82-d087-4a11-b2b0-5d40cb7b70e0")
+	)
+	(wire
+		(pts
+			(xy 116.84 210.82) (xy 116.84 209.55)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "1a0b702a-fe10-4f96-9931-9f47557f400f")
 	)
 	(wire
 		(pts
@@ -7197,6 +7259,16 @@
 	)
 	(wire
 		(pts
+			(xy 143.51 237.49) (xy 148.59 237.49)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "20a0c09a-9969-46d6-a52d-d5a87277465a")
+	)
+	(wire
+		(pts
 			(xy 125.73 120.65) (xy 129.54 120.65)
 		)
 		(stroke
@@ -7237,7 +7309,7 @@
 	)
 	(wire
 		(pts
-			(xy 142.24 232.41) (xy 148.59 232.41)
+			(xy 129.54 232.41) (xy 138.43 232.41)
 		)
 		(stroke
 			(width 0)
@@ -7277,7 +7349,7 @@
 	)
 	(wire
 		(pts
-			(xy 142.24 234.95) (xy 148.59 234.95)
+			(xy 129.54 234.95) (xy 138.43 234.95)
 		)
 		(stroke
 			(width 0)
@@ -7294,6 +7366,16 @@
 			(type default)
 		)
 		(uuid "2b61b156-1075-457d-b189-f0fcb05d7bcb")
+	)
+	(wire
+		(pts
+			(xy 143.51 219.71) (xy 148.59 219.71)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "2c1592d0-4afc-4ddc-85d5-bd6337b2af94")
 	)
 	(wire
 		(pts
@@ -7324,6 +7406,16 @@
 			(type default)
 		)
 		(uuid "2d63280c-592b-4655-b4bc-4fc27731aad5")
+	)
+	(wire
+		(pts
+			(xy 143.51 229.87) (xy 148.59 229.87)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "2ddd8331-1b8c-4497-8de0-2e2f77513827")
 	)
 	(wire
 		(pts
@@ -7374,6 +7466,16 @@
 			(type default)
 		)
 		(uuid "326fc795-7993-4c20-821d-d7539d801661")
+	)
+	(wire
+		(pts
+			(xy 93.98 227.33) (xy 97.79 227.33)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "32a5ca41-aace-4e6e-b2a6-2092a03b2a82")
 	)
 	(wire
 		(pts
@@ -7597,6 +7699,16 @@
 	)
 	(wire
 		(pts
+			(xy 148.59 217.17) (xy 116.84 217.17)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "4587f9c1-aa6e-4713-825f-467660e930c8")
+	)
+	(wire
+		(pts
 			(xy 119.38 22.86) (xy 121.92 22.86)
 		)
 		(stroke
@@ -7637,6 +7749,26 @@
 	)
 	(wire
 		(pts
+			(xy 116.84 257.81) (xy 147.32 257.81)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "49a8e6be-b900-4f29-b9d6-44f5240eba3a")
+	)
+	(wire
+		(pts
+			(xy 143.51 227.33) (xy 148.59 227.33)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "4af1d04c-76a8-4cd4-979f-dc77ebfc1f6c")
+	)
+	(wire
+		(pts
 			(xy 52.07 180.34) (xy 54.61 180.34)
 		)
 		(stroke
@@ -7674,6 +7806,16 @@
 			(type default)
 		)
 		(uuid "4e05b4f7-ec91-4e14-8c0d-cd6147322cf8")
+	)
+	(wire
+		(pts
+			(xy 143.51 232.41) (xy 148.59 232.41)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "4e823f3c-ec3b-4d2a-a7a3-6f4ad885a765")
 	)
 	(wire
 		(pts
@@ -7907,13 +8049,13 @@
 	)
 	(wire
 		(pts
-			(xy 186.69 208.28) (xy 161.29 208.28)
+			(xy 97.79 217.17) (xy 93.98 217.17)
 		)
 		(stroke
 			(width 0)
 			(type default)
 		)
-		(uuid "5f07bd36-2ca1-493a-b1f9-c518a6747d1a")
+		(uuid "5ec5abb8-b992-4d12-9ede-6099c50a5878")
 	)
 	(wire
 		(pts
@@ -8017,6 +8159,16 @@
 	)
 	(wire
 		(pts
+			(xy 146.05 99.06) (xy 146.05 102.87)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "66e48d80-65e1-4fa8-a652-a6ea7359e956")
+	)
+	(wire
+		(pts
 			(xy 97.79 118.11) (xy 99.06 118.11)
 		)
 		(stroke
@@ -8064,6 +8216,16 @@
 			(type default)
 		)
 		(uuid "69aa9ace-f41a-4175-b694-7f1314aa3918")
+	)
+	(wire
+		(pts
+			(xy 147.32 250.19) (xy 148.59 250.19)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "69bd461e-b15f-4c25-8861-7c4f1cb1bc44")
 	)
 	(wire
 		(pts
@@ -8317,7 +8479,7 @@
 	)
 	(wire
 		(pts
-			(xy 142.24 227.33) (xy 148.59 227.33)
+			(xy 129.54 227.33) (xy 138.43 227.33)
 		)
 		(stroke
 			(width 0)
@@ -8357,7 +8519,17 @@
 	)
 	(wire
 		(pts
-			(xy 142.24 224.79) (xy 148.59 224.79)
+			(xy 116.84 215.9) (xy 116.84 217.17)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "83e1e15d-6c8a-44a5-b148-6babae3724e4")
+	)
+	(wire
+		(pts
+			(xy 129.54 224.79) (xy 138.43 224.79)
 		)
 		(stroke
 			(width 0)
@@ -8437,16 +8609,6 @@
 	)
 	(wire
 		(pts
-			(xy 161.29 125.73) (xy 158.75 125.73)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "889425bd-6eba-456a-9fa2-36eb5ba801ef")
-	)
-	(wire
-		(pts
 			(xy 127 130.81) (xy 129.54 130.81)
 		)
 		(stroke
@@ -8497,7 +8659,7 @@
 	)
 	(wire
 		(pts
-			(xy 142.24 237.49) (xy 148.59 237.49)
+			(xy 129.54 237.49) (xy 138.43 237.49)
 		)
 		(stroke
 			(width 0)
@@ -8547,7 +8709,7 @@
 	)
 	(wire
 		(pts
-			(xy 142.24 229.87) (xy 148.59 229.87)
+			(xy 129.54 229.87) (xy 138.43 229.87)
 		)
 		(stroke
 			(width 0)
@@ -9237,6 +9399,26 @@
 	)
 	(wire
 		(pts
+			(xy 93.98 234.95) (xy 97.79 234.95)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "bf5a2009-18d3-434b-bc4f-e3cc630d8015")
+	)
+	(wire
+		(pts
+			(xy 147.32 257.81) (xy 161.29 257.81)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "c0bc90de-15e3-421b-b752-1ed05420db64")
+	)
+	(wire
+		(pts
 			(xy 43.18 190.5) (xy 44.45 190.5)
 		)
 		(stroke
@@ -9244,16 +9426,6 @@
 			(type default)
 		)
 		(uuid "c0c49edb-c4b0-42bc-a2a3-2df445b419c3")
-	)
-	(wire
-		(pts
-			(xy 186.69 232.41) (xy 186.69 208.28)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "c14b68ce-2c68-4e18-8cf3-7f09e8e28acd")
 	)
 	(wire
 		(pts
@@ -9277,6 +9449,16 @@
 	)
 	(wire
 		(pts
+			(xy 147.32 250.19) (xy 147.32 257.81)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "c2458799-8f32-428b-94f0-ed5e98a1a301")
+	)
+	(wire
+		(pts
 			(xy 31.75 100.33) (xy 33.02 100.33)
 		)
 		(stroke
@@ -9294,6 +9476,16 @@
 			(type default)
 		)
 		(uuid "c2cc57e5-ab3c-4074-8b7c-a0c882e0737a")
+	)
+	(wire
+		(pts
+			(xy 143.51 234.95) (xy 148.59 234.95)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "c38f7768-f636-4ce7-861d-bd0aa84a934f")
 	)
 	(wire
 		(pts
@@ -9327,6 +9519,16 @@
 	)
 	(wire
 		(pts
+			(xy 93.98 219.71) (xy 97.79 219.71)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "c6ae0f60-749e-41d6-a760-a89520223436")
+	)
+	(wire
+		(pts
 			(xy 198.12 45.72) (xy 208.28 45.72)
 		)
 		(stroke
@@ -9354,6 +9556,16 @@
 			(type default)
 		)
 		(uuid "c9e33b47-ae25-4a03-99ad-8d9d9c163ceb")
+	)
+	(wire
+		(pts
+			(xy 116.84 209.55) (xy 161.29 209.55)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "ca3868c9-415d-4919-a373-3950e9947356")
 	)
 	(wire
 		(pts
@@ -9417,6 +9629,16 @@
 	)
 	(wire
 		(pts
+			(xy 93.98 232.41) (xy 97.79 232.41)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "d02be322-0d72-489f-a05a-ee429c123e85")
+	)
+	(wire
+		(pts
 			(xy 271.78 101.6) (xy 271.78 105.41)
 		)
 		(stroke
@@ -9424,16 +9646,6 @@
 			(type default)
 		)
 		(uuid "d103db75-4669-4b6a-8a23-367a4dfe7426")
-	)
-	(wire
-		(pts
-			(xy 186.69 257.81) (xy 161.29 257.81)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "d10c8732-3d52-4be8-8cb9-d87e37f7e188")
 	)
 	(wire
 		(pts
@@ -9507,7 +9719,7 @@
 	)
 	(wire
 		(pts
-			(xy 142.24 222.25) (xy 148.59 222.25)
+			(xy 129.54 222.25) (xy 138.43 222.25)
 		)
 		(stroke
 			(width 0)
@@ -9567,6 +9779,16 @@
 	)
 	(wire
 		(pts
+			(xy 93.98 229.87) (xy 97.79 229.87)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "dcdfd408-a499-4c75-9216-8f5da3ccf45b")
+	)
+	(wire
+		(pts
 			(xy 276.86 83.82) (xy 279.4 83.82)
 		)
 		(stroke
@@ -9614,6 +9836,16 @@
 			(type default)
 		)
 		(uuid "df598470-ec29-437a-af8f-901e09efeca0")
+	)
+	(wire
+		(pts
+			(xy 148.59 100.33) (xy 148.59 102.87)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "dfd9688f-6fff-4e59-994d-d5b43bc1c049")
 	)
 	(wire
 		(pts
@@ -9724,6 +9956,16 @@
 			(type default)
 		)
 		(uuid "e91c7b80-7a4d-48be-926b-d41ed01ed736")
+	)
+	(wire
+		(pts
+			(xy 129.54 219.71) (xy 138.43 219.71)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "e9757194-a001-440a-8a3d-c0a6fe01c362")
 	)
 	(wire
 		(pts
@@ -9854,6 +10096,16 @@
 			(type default)
 		)
 		(uuid "f0476d76-c536-4439-ba9a-1eaa53b82a9d")
+	)
+	(wire
+		(pts
+			(xy 93.98 222.25) (xy 97.79 222.25)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "f0957106-bb46-461c-823f-b7ffc238a707")
 	)
 	(wire
 		(pts
@@ -10165,6 +10417,16 @@
 		)
 		(uuid "1035b197-494d-444f-b85e-ff5e567fd50a")
 	)
+	(label "INPUT_SR_MISO"
+		(at 148.59 100.33 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "11c9a377-d2fb-4e32-9074-bb80f75df28a")
+	)
 	(label "PICO_HDMI_D2-"
 		(at 143.51 144.78 270)
 		(effects
@@ -10184,6 +10446,16 @@
 			(justify right bottom)
 		)
 		(uuid "15a62e35-0119-4658-a7b5-ec5b4038066e")
+	)
+	(label "JOY1_D1"
+		(at 97.79 224.79 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "1a51d1bc-efee-4cc9-8b18-85f4b67cc31e")
 	)
 	(label "PICO_Pause"
 		(at 36.83 60.96 0)
@@ -10215,6 +10487,26 @@
 		)
 		(uuid "1e7bf126-e405-4d96-b537-31f54907bcbb")
 	)
+	(label "JOY1_TL"
+		(at 97.79 232.41 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "1f536f9f-0b58-4c0e-a85a-c3f17931bbbe")
+	)
+	(label "INPUT_SR_LOAD"
+		(at 143.51 101.6 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "23a21a9d-c329-406d-9e04-1d5042ea8c85")
+	)
 	(label "ANALOG_G"
 		(at 88.9 60.96 0)
 		(effects
@@ -10236,7 +10528,7 @@
 		(uuid "2481339c-42a6-4c45-86c8-7bac83c8568b")
 	)
 	(label "JOY1_TL"
-		(at 142.24 234.95 180)
+		(at 129.54 234.95 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -10246,7 +10538,7 @@
 		(uuid "2751f414-0b80-4fe5-9b59-ab7a371c42ed")
 	)
 	(label "JOY1_D0"
-		(at 142.24 224.79 180)
+		(at 129.54 224.79 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -10315,6 +10607,16 @@
 		)
 		(uuid "39026044-221a-4b5b-8036-1f56367e94a0")
 	)
+	(label "INPUT_SR_MISO"
+		(at 173.99 217.17 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "39b47efb-8b9d-4c64-91cf-463d465b6d69")
+	)
 	(label "PWM_3"
 		(at 161.29 135.89 0)
 		(effects
@@ -10324,6 +10626,16 @@
 			(justify left bottom)
 		)
 		(uuid "3ad165b6-2327-496f-b95e-c6e017ab183a")
+	)
+	(label "INPUT_SR_LOAD"
+		(at 148.59 242.57 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "3c3cfa50-1da1-423d-8b8c-99ba570c24d5")
 	)
 	(label "PICO_CSYNC"
 		(at 97.79 153.67 0)
@@ -10345,6 +10657,16 @@
 		)
 		(uuid "44806f02-5849-48be-ae9c-0c7ea3ce530d")
 	)
+	(label "JOY1_D0"
+		(at 97.79 222.25 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "459f0519-261a-44dd-b38e-ab4457f439db")
+	)
 	(label "HDMI_D1-"
 		(at 260.35 43.18 180)
 		(effects
@@ -10365,6 +10687,16 @@
 		)
 		(uuid "4889746d-d2ff-48ae-9d98-c5c2a16ecdd3")
 	)
+	(label "JOY1_TR"
+		(at 97.79 234.95 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "49550144-8d2b-4e4d-981c-2d94b466a231")
+	)
 	(label "ANALOG_B"
 		(at 88.9 72.39 0)
 		(effects
@@ -10376,12 +10708,12 @@
 		(uuid "497da814-bffb-4097-9bd5-fd1fe0848b0f")
 	)
 	(label "SMS_Pause"
-		(at 80.01 31.75 180)
+		(at 97.79 217.17 0)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify right bottom)
+			(justify left bottom)
 		)
 		(uuid "4affe089-7101-4c46-b79a-eb01e840bf04")
 	)
@@ -10526,7 +10858,7 @@
 		(uuid "619d11f7-15d5-4397-aac6-3b6d25b6c564")
 	)
 	(label "JOY1_D1"
-		(at 142.24 227.33 180)
+		(at 129.54 227.33 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -10635,6 +10967,16 @@
 		)
 		(uuid "7ada6eec-91c0-4578-a96f-58dc1cf3d850")
 	)
+	(label "JOY1_D3"
+		(at 97.79 229.87 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "7c89c13d-f912-4088-b39d-daede0e587a8")
+	)
 	(label "HDMI_D0-"
 		(at 260.35 48.26 180)
 		(effects
@@ -10665,6 +11007,16 @@
 		)
 		(uuid "7f0824bc-1d3f-4a04-9e10-d9d031785f2f")
 	)
+	(label "INPUT_SR_CLK"
+		(at 146.05 99.06 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "80e6bec9-eba2-47fe-8e3e-7625eb9d4cad")
+	)
 	(label "HDMI_CLK+"
 		(at 200.66 82.55 270)
 		(effects
@@ -10676,7 +11028,7 @@
 		(uuid "86bb6965-90e6-4fda-8a25-357ce9f45b8e")
 	)
 	(label "JOY1_TH"
-		(at 142.24 222.25 180)
+		(at 129.54 222.25 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -10706,7 +11058,7 @@
 		(uuid "8e5b7fd0-3941-4912-b45b-c85bab007c2d")
 	)
 	(label "JOY1_D2"
-		(at 142.24 229.87 180)
+		(at 129.54 229.87 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -10866,7 +11218,7 @@
 		(uuid "b3068115-b827-4f3e-ab32-1e162f8f570a")
 	)
 	(label "PICO_Pause"
-		(at 161.29 125.73 0)
+		(at 170.18 125.73 0)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -10886,7 +11238,7 @@
 		(uuid "b7db6de6-e408-4cd1-9850-1893d915461a")
 	)
 	(label "JOY1_D3"
-		(at 142.24 232.41 180)
+		(at 129.54 232.41 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -10925,6 +11277,16 @@
 		)
 		(uuid "ba8c6694-5202-4f62-9585-7881db1c4f24")
 	)
+	(label "JOY1_TH"
+		(at 97.79 219.71 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "bb276f04-e67f-4bd4-8156-1573f44ac679")
+	)
 	(label "SMS_B"
 		(at 69.85 72.39 180)
 		(effects
@@ -10946,12 +11308,12 @@
 		(uuid "c21cfc00-6ec7-424b-bd1c-1d1061104209")
 	)
 	(label "HDMI_D2-"
-		(at 208.28 68.58 90)
+		(at 208.28 82.55 270)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify left bottom)
+			(justify right bottom)
 		)
 		(uuid "c2c2dd0d-0e6d-45a6-95ac-10449aeadfd9")
 	)
@@ -11025,6 +11387,16 @@
 		)
 		(uuid "cf739c2a-cd20-4d8c-99e1-245487fc7611")
 	)
+	(label "SMS_Pause"
+		(at 129.54 219.71 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "cfff28f3-2d6d-4a98-b1cf-2b9a17416a7b")
+	)
 	(label "HDMI_D1+"
 		(at 176.53 68.58 90)
 		(effects
@@ -11046,7 +11418,7 @@
 		(uuid "d3a26a37-3be4-475d-a5a3-c92c16dab8ee")
 	)
 	(label "JOY1_TR"
-		(at 142.24 237.49 180)
+		(at 129.54 237.49 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -11145,6 +11517,16 @@
 		)
 		(uuid "e3499325-223b-4dd3-a8b1-2d2e1127d84f")
 	)
+	(label "INPUT_SR_CLK"
+		(at 148.59 247.65 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "e4d5cf80-d0d0-4c56-acdf-b786636730c0")
+	)
 	(label "PICO_HDMI_D2+"
 		(at 198.12 35.56 180)
 		(effects
@@ -11239,14 +11621,24 @@
 		(uuid "f0e88ac5-35b9-4648-99f8-d48dd334c45d")
 	)
 	(label "HDMI_D2+"
-		(at 208.28 82.55 270)
+		(at 208.28 68.58 90)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify right bottom)
+			(justify left bottom)
 		)
 		(uuid "f8b49299-5355-4ac0-8f26-230cb07f8f7c")
+	)
+	(label "JOY1_D2"
+		(at 97.79 227.33 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "f8f3ee8b-1c56-42d8-ae74-bf452cf10628")
 	)
 	(label "PWM_REF_CSYNC"
 		(at 81.28 156.21 180)
@@ -11479,7 +11871,7 @@
 				)
 			)
 		)
-		(property "Footprint" "rgblast-sms-footprints:pro_micro_rp2040_SMT_NO_INNER_PADS"
+		(property "Footprint" "rgblast-sms-footprints:pro_micro_rp2040_SMT_NO_BOOT"
 			(at 154.94 101.6 0)
 			(hide yes)
 			(show_name no)
@@ -11639,7 +12031,7 @@
 	)
 	(symbol
 		(lib_id "Connector:Conn_01x01_Pin")
-		(at 85.09 31.75 180)
+		(at 88.9 217.17 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -11649,7 +12041,7 @@
 		(dnp no)
 		(uuid "083d1c18-14f3-41a2-a2b9-9a422756bdd7")
 		(property "Reference" "J9"
-			(at 84.455 36.83 0)
+			(at 89.535 212.09 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -11659,8 +12051,8 @@
 				)
 			)
 		)
-		(property "Value" "SMS_Pause"
-			(at 85.598 30.988 0)
+		(property "Value" "PAUSE"
+			(at 88.646 215.9 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -11671,7 +12063,7 @@
 			)
 		)
 		(property "Footprint" "rgblast-sms-footprints:TestPoint_Pad_D1.0mm"
-			(at 85.09 31.75 0)
+			(at 88.9 217.17 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -11682,7 +12074,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 85.09 31.75 0)
+			(at 88.9 217.17 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -11693,7 +12085,7 @@
 			)
 		)
 		(property "Description" "Generic connector, single row, 01x01, script generated"
-			(at 85.09 31.75 0)
+			(at 88.9 217.17 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -11704,7 +12096,7 @@
 			)
 		)
 		(property "Label" "GND"
-			(at 85.09 31.75 0)
+			(at 88.9 217.17 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -11715,7 +12107,7 @@
 			)
 		)
 		(property "Sim.Type" ""
-			(at 85.09 31.75 0)
+			(at 88.9 217.17 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -12470,6 +12862,118 @@
 		)
 	)
 	(symbol
+		(lib_id "Device:R_Small")
+		(at 140.97 234.95 270)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "13e7998e-074b-4eac-b873-e70169cd4a66")
+		(property "Reference" "R65"
+			(at 137.16 233.68 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "270R"
+			(at 145.796 233.68 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "rgblast-sms-footprints:R_0402_1005Metric"
+			(at 140.97 234.95 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 140.97 234.95 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" ""
+			(at 140.97 234.95 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" ""
+			(at 140.97 234.95 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "KiLib_Generator" "SMD_2terminal_chip_molded"
+			(at 140.97 234.95 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sim.Type" ""
+			(at 140.97 234.95 90)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "2"
+			(uuid "3c0def49-7247-47f9-93ec-f7ec35db95fd")
+		)
+		(pin "1"
+			(uuid "9206a3fd-b2c6-4fb7-8ff1-4d6c9296186e")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "R65")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
 		(lib_id "Device:C_Small")
 		(at 31.75 119.38 0)
 		(mirror y)
@@ -12579,6 +13083,106 @@
 			(project "rgblast-sms"
 				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
 					(reference "C53")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Connector:Conn_01x01_Pin")
+		(at 88.9 224.79 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(in_pos_files no)
+		(dnp no)
+		(uuid "1633ab3b-cb05-4fc1-8b46-65566afe1ae4")
+		(property "Reference" "J15"
+			(at 89.535 219.71 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "D1"
+			(at 88.138 224.536 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" "rgblast-sms-footprints:TestPoint_Pad_D1.0mm"
+			(at 88.9 224.79 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 88.9 224.79 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Generic connector, single row, 01x01, script generated"
+			(at 88.9 224.79 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Label" "GND"
+			(at 88.9 224.79 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sim.Type" ""
+			(at 88.9 224.79 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "faf70ce5-78f1-495f-84b4-6ff8e2eac320")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "J15")
 					(unit 1)
 				)
 			)
@@ -13112,6 +13716,118 @@
 		)
 	)
 	(symbol
+		(lib_id "Device:R_Small")
+		(at 140.97 232.41 270)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "1f524ab5-cae7-46fd-af15-9207616c5f7c")
+		(property "Reference" "R61"
+			(at 137.16 231.14 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "270R"
+			(at 145.796 231.14 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "rgblast-sms-footprints:R_0402_1005Metric"
+			(at 140.97 232.41 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 140.97 232.41 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" ""
+			(at 140.97 232.41 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" ""
+			(at 140.97 232.41 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "KiLib_Generator" "SMD_2terminal_chip_molded"
+			(at 140.97 232.41 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sim.Type" ""
+			(at 140.97 232.41 90)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "2"
+			(uuid "46606922-4858-4fcb-bf05-b483858ad07c")
+		)
+		(pin "1"
+			(uuid "bed69e4c-df4c-4f3f-ae7d-eacf7a27cac3")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "R61")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
 		(lib_id "Device:D_Small")
 		(at 276.86 105.41 0)
 		(unit 1)
@@ -13382,6 +14098,106 @@
 			(project "rgblast-sms"
 				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
 					(reference "#PWR047")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Connector:Conn_01x01_Pin")
+		(at 88.9 232.41 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(in_pos_files no)
+		(dnp no)
+		(uuid "26f6bc39-ad34-4743-aa76-8b4d9225a690")
+		(property "Reference" "J18"
+			(at 89.535 227.33 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "TL"
+			(at 88.138 232.156 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" "rgblast-sms-footprints:TestPoint_Pad_D1.0mm"
+			(at 88.9 232.41 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 88.9 232.41 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Generic connector, single row, 01x01, script generated"
+			(at 88.9 232.41 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Label" "GND"
+			(at 88.9 232.41 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sim.Type" ""
+			(at 88.9 232.41 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "7c117f50-68c3-4556-b1c5-b66c0badc3a3")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "J18")
 					(unit 1)
 				)
 			)
@@ -13899,6 +14715,106 @@
 			(project "rgblast-sms"
 				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
 					(reference "#PWR015")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Connector:Conn_01x01_Pin")
+		(at 88.9 229.87 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(in_pos_files no)
+		(dnp no)
+		(uuid "2b83e7b5-52fe-441c-8a50-531136bca266")
+		(property "Reference" "J17"
+			(at 89.535 224.79 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "D3"
+			(at 88.138 229.616 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" "rgblast-sms-footprints:TestPoint_Pad_D1.0mm"
+			(at 88.9 229.87 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 88.9 229.87 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Generic connector, single row, 01x01, script generated"
+			(at 88.9 229.87 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Label" "GND"
+			(at 88.9 229.87 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sim.Type" ""
+			(at 88.9 229.87 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "3a6518ff-7335-4258-b58b-d0c8f535a8bd")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "J17")
 					(unit 1)
 				)
 			)
@@ -14823,6 +15739,106 @@
 		)
 	)
 	(symbol
+		(lib_id "Connector:Conn_01x01_Pin")
+		(at 88.9 227.33 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(in_pos_files no)
+		(dnp no)
+		(uuid "3a0720b2-c221-4660-9f5d-131608412c7f")
+		(property "Reference" "J16"
+			(at 89.535 222.25 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "D2"
+			(at 88.138 227.076 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" "rgblast-sms-footprints:TestPoint_Pad_D1.0mm"
+			(at 88.9 227.33 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 88.9 227.33 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Generic connector, single row, 01x01, script generated"
+			(at 88.9 227.33 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Label" "GND"
+			(at 88.9 227.33 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sim.Type" ""
+			(at 88.9 227.33 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "f13c6d48-60d9-4779-9aca-90d86c93da46")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "J16")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
 		(lib_id "power:+5V")
 		(at 210.82 17.78 0)
 		(unit 1)
@@ -14901,7 +15917,7 @@
 	)
 	(symbol
 		(lib_id "Device:R_Small")
-		(at 210.82 35.56 270)
+		(at 140.97 227.33 270)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -14909,9 +15925,9 @@
 		(on_board yes)
 		(in_pos_files yes)
 		(dnp no)
-		(uuid "3b7d0bd8-1e1e-4ce9-a7ba-efb76b7cde3f")
-		(property "Reference" "R49"
-			(at 207.01 34.29 90)
+		(uuid "3b76ef9d-2142-47aa-a8e3-6defe6cb5d2a")
+		(property "Reference" "R59"
+			(at 137.16 226.06 90)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -14921,7 +15937,7 @@
 			)
 		)
 		(property "Value" "270R"
-			(at 215.646 34.29 90)
+			(at 145.796 226.06 90)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -14931,7 +15947,7 @@
 			)
 		)
 		(property "Footprint" "rgblast-sms-footprints:R_0402_1005Metric"
-			(at 210.82 35.56 0)
+			(at 140.97 227.33 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -14942,7 +15958,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 210.82 35.56 0)
+			(at 140.97 227.33 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -14953,7 +15969,7 @@
 			)
 		)
 		(property "Description" ""
-			(at 210.82 35.56 0)
+			(at 140.97 227.33 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -14964,7 +15980,7 @@
 			)
 		)
 		(property "LCSC" ""
-			(at 210.82 35.56 0)
+			(at 140.97 227.33 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -14975,7 +15991,7 @@
 			)
 		)
 		(property "KiLib_Generator" "SMD_2terminal_chip_molded"
-			(at 210.82 35.56 0)
+			(at 140.97 227.33 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -14986,7 +16002,119 @@
 			)
 		)
 		(property "Sim.Type" ""
-			(at 210.82 35.56 90)
+			(at 140.97 227.33 90)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "2"
+			(uuid "0709b8a9-f1f4-43d0-aff2-63861e355b1c")
+		)
+		(pin "1"
+			(uuid "c1861495-8ec6-41bf-941b-fcc3fc392750")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "R59")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Device:R_Small")
+		(at 210.82 38.1 270)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "3b7d0bd8-1e1e-4ce9-a7ba-efb76b7cde3f")
+		(property "Reference" "R49"
+			(at 207.01 36.83 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "270R"
+			(at 215.646 36.83 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "rgblast-sms-footprints:R_0402_1005Metric"
+			(at 210.82 38.1 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 210.82 38.1 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" ""
+			(at 210.82 38.1 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" ""
+			(at 210.82 38.1 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "KiLib_Generator" "SMD_2terminal_chip_molded"
+			(at 210.82 38.1 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sim.Type" ""
+			(at 210.82 38.1 90)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -16261,10 +17389,10 @@
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
-		(in_pos_files yes)
-		(dnp no)
+		(in_bom no)
+		(on_board no)
+		(in_pos_files no)
+		(dnp yes)
 		(uuid "4f36108f-bc8f-46c5-9160-6932ddefc834")
 		(property "Reference" "R5"
 			(at 41.91 62.992 90)
@@ -16708,6 +17836,118 @@
 			(project "rgblast-sms"
 				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
 					(reference "#FLG03")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Device:R_Small")
+		(at 140.97 229.87 270)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "58c6a6bb-4ca8-4583-9e61-dc2c2fcfc2cd")
+		(property "Reference" "R60"
+			(at 137.16 228.6 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "270R"
+			(at 145.796 228.6 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "rgblast-sms-footprints:R_0402_1005Metric"
+			(at 140.97 229.87 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 140.97 229.87 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" ""
+			(at 140.97 229.87 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" ""
+			(at 140.97 229.87 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "KiLib_Generator" "SMD_2terminal_chip_molded"
+			(at 140.97 229.87 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sim.Type" ""
+			(at 140.97 229.87 90)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "2"
+			(uuid "4c5a2cce-185a-4c43-8981-493ebb72cd9b")
+		)
+		(pin "1"
+			(uuid "1bb414ee-bbce-495f-b0b1-85f592716c9a")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "R60")
 					(unit 1)
 				)
 			)
@@ -17765,6 +19005,230 @@
 		)
 	)
 	(symbol
+		(lib_id "Device:R_Small")
+		(at 140.97 222.25 270)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "67f62e9f-adfe-47fe-ab43-a8ef628a8ea7")
+		(property "Reference" "R57"
+			(at 137.16 220.98 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "270R"
+			(at 145.796 220.98 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "rgblast-sms-footprints:R_0402_1005Metric"
+			(at 140.97 222.25 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 140.97 222.25 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" ""
+			(at 140.97 222.25 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" ""
+			(at 140.97 222.25 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "KiLib_Generator" "SMD_2terminal_chip_molded"
+			(at 140.97 222.25 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sim.Type" ""
+			(at 140.97 222.25 90)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "2"
+			(uuid "d2113613-7b38-4121-989e-ad031a118d93")
+		)
+		(pin "1"
+			(uuid "b237b8ee-a1d9-4237-8ee6-98875ab04825")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "R57")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Device:R_Small")
+		(at 140.97 219.71 270)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "6931319c-4329-46e5-b280-f21ce53ed2a3")
+		(property "Reference" "R67"
+			(at 137.16 218.44 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "270R"
+			(at 145.796 218.44 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "rgblast-sms-footprints:R_0402_1005Metric"
+			(at 140.97 219.71 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 140.97 219.71 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" ""
+			(at 140.97 219.71 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" ""
+			(at 140.97 219.71 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "KiLib_Generator" "SMD_2terminal_chip_molded"
+			(at 140.97 219.71 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sim.Type" ""
+			(at 140.97 219.71 90)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "2"
+			(uuid "9055f932-c0a5-450d-99af-f4a7cfe65c17")
+		)
+		(pin "1"
+			(uuid "21d45777-3dd8-4bd0-b759-5c046f441a28")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "R67")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
 		(lib_id "power:+5V")
 		(at 50.8 162.56 0)
 		(unit 1)
@@ -18782,6 +20246,106 @@
 		)
 	)
 	(symbol
+		(lib_id "Connector:Conn_01x01_Pin")
+		(at 88.9 234.95 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(in_pos_files no)
+		(dnp no)
+		(uuid "7972d3d6-4a4c-4d22-a602-12a58b2cb3a7")
+		(property "Reference" "J19"
+			(at 89.535 229.87 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "TR"
+			(at 88.138 234.696 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" "rgblast-sms-footprints:TestPoint_Pad_D1.0mm"
+			(at 88.9 234.95 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 88.9 234.95 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Generic connector, single row, 01x01, script generated"
+			(at 88.9 234.95 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Label" "GND"
+			(at 88.9 234.95 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sim.Type" ""
+			(at 88.9 234.95 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "ca96913b-ce8d-4588-8b45-69ee2d0b5fac")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "J19")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
 		(lib_id "Device:R_Small")
 		(at 271.78 118.11 0)
 		(mirror y)
@@ -19254,6 +20818,106 @@
 			(project "rgblast-sms"
 				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
 					(reference "C31")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Connector:Conn_01x01_Pin")
+		(at 88.9 222.25 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(in_pos_files no)
+		(dnp no)
+		(uuid "7e662376-234b-428f-9f09-3a6f6007beec")
+		(property "Reference" "J14"
+			(at 89.535 217.17 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "D0"
+			(at 88.138 221.996 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" "rgblast-sms-footprints:TestPoint_Pad_D1.0mm"
+			(at 88.9 222.25 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 88.9 222.25 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Generic connector, single row, 01x01, script generated"
+			(at 88.9 222.25 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Label" "GND"
+			(at 88.9 222.25 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sim.Type" ""
+			(at 88.9 222.25 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "5897ac9a-2c61-4b76-84a4-0c99da9dd494")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "J14")
 					(unit 1)
 				)
 			)
@@ -20268,6 +21932,118 @@
 			(project "rgblast-sms"
 				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
 					(reference "#PWR020")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Device:R_Small")
+		(at 140.97 224.79 270)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "8f13010c-f771-4f03-baf4-55833262bfef")
+		(property "Reference" "R58"
+			(at 137.16 223.52 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "270R"
+			(at 145.796 223.52 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "rgblast-sms-footprints:R_0402_1005Metric"
+			(at 140.97 224.79 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 140.97 224.79 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" ""
+			(at 140.97 224.79 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" ""
+			(at 140.97 224.79 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "KiLib_Generator" "SMD_2terminal_chip_molded"
+			(at 140.97 224.79 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sim.Type" ""
+			(at 140.97 224.79 90)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "2"
+			(uuid "98ff5eb5-61d1-4794-a2f1-d7493e15e0eb")
+		)
+		(pin "1"
+			(uuid "dad82af6-d743-4601-87e6-820fe3603c86")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "R58")
 					(unit 1)
 				)
 			)
@@ -21698,6 +23474,106 @@
 		)
 	)
 	(symbol
+		(lib_id "Connector:Conn_01x01_Pin")
+		(at 88.9 219.71 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(in_pos_files no)
+		(dnp no)
+		(uuid "ad130b38-73ca-4544-aebb-0bd0a53c3592")
+		(property "Reference" "J13"
+			(at 89.535 214.63 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "TH"
+			(at 88.138 219.456 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" "rgblast-sms-footprints:TestPoint_Pad_D1.0mm"
+			(at 88.9 219.71 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 88.9 219.71 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Generic connector, single row, 01x01, script generated"
+			(at 88.9 219.71 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Label" "GND"
+			(at 88.9 219.71 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sim.Type" ""
+			(at 88.9 219.71 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "a822088b-482a-481d-8a6d-afaa0ea1ca50")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "J13")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
 		(lib_id "Device:C_Small")
 		(at 31.75 166.37 0)
 		(unit 1)
@@ -22215,7 +24091,7 @@
 	)
 	(symbol
 		(lib_id "Device:R_Small")
-		(at 210.82 38.1 270)
+		(at 210.82 35.56 270)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -22225,7 +24101,7 @@
 		(dnp no)
 		(uuid "b4833f99-aee6-40ee-bf20-eaa20e28954d")
 		(property "Reference" "R50"
-			(at 207.01 36.83 90)
+			(at 207.01 34.29 90)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -22235,7 +24111,7 @@
 			)
 		)
 		(property "Value" "270R"
-			(at 215.646 36.83 90)
+			(at 215.646 34.29 90)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -22245,7 +24121,7 @@
 			)
 		)
 		(property "Footprint" "rgblast-sms-footprints:R_0402_1005Metric"
-			(at 210.82 38.1 0)
+			(at 210.82 35.56 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22256,7 +24132,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 210.82 38.1 0)
+			(at 210.82 35.56 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22267,7 +24143,7 @@
 			)
 		)
 		(property "Description" ""
-			(at 210.82 38.1 0)
+			(at 210.82 35.56 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22278,7 +24154,7 @@
 			)
 		)
 		(property "LCSC" ""
-			(at 210.82 38.1 0)
+			(at 210.82 35.56 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22289,7 +24165,7 @@
 			)
 		)
 		(property "KiLib_Generator" "SMD_2terminal_chip_molded"
-			(at 210.82 38.1 0)
+			(at 210.82 35.56 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22300,7 +24176,7 @@
 			)
 		)
 		(property "Sim.Type" ""
-			(at 210.82 38.1 90)
+			(at 210.82 35.56 90)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22609,7 +24485,7 @@
 	)
 	(symbol
 		(lib_id "Device:C_Small")
-		(at 186.69 234.95 0)
+		(at 116.84 213.36 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -22619,7 +24495,7 @@
 		(dnp no)
 		(uuid "ba337c8a-c10e-4bcb-af67-d47afb5ada08")
 		(property "Reference" "C27"
-			(at 183.642 233.426 0)
+			(at 118.11 211.582 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -22630,7 +24506,7 @@
 			)
 		)
 		(property "Value" "100nf"
-			(at 180.848 236.474 0)
+			(at 117.348 215.138 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -22641,7 +24517,7 @@
 			)
 		)
 		(property "Footprint" "rgblast-sms-footprints:C_0402_1005Metric"
-			(at 186.69 234.95 0)
+			(at 116.84 213.36 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22652,7 +24528,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 186.69 234.95 0)
+			(at 116.84 213.36 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22663,7 +24539,7 @@
 			)
 		)
 		(property "Description" ""
-			(at 186.69 234.95 0)
+			(at 116.84 213.36 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22674,7 +24550,7 @@
 			)
 		)
 		(property "LCSC" ""
-			(at 186.69 234.95 0)
+			(at 116.84 213.36 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22685,7 +24561,7 @@
 			)
 		)
 		(property "KiLib_Generator" "SMD_2terminal_chip_molded"
-			(at 186.69 234.95 0)
+			(at 116.84 213.36 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22696,7 +24572,7 @@
 			)
 		)
 		(property "Sim.Type" ""
-			(at 186.69 234.95 0)
+			(at 116.84 213.36 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -23660,7 +25536,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "74HC165"
+		(property "Value" "SN74HC165PWR"
 			(at 163.4333 212.09 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -23671,7 +25547,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Package_DIP:DIP-40_W15.24mm"
+		(property "Footprint" "Package_SO:TSSOP-16_4.4x5mm_P0.65mm"
 			(at 161.29 232.41 0)
 			(hide yes)
 			(show_name no)
@@ -23682,7 +25558,7 @@
 				)
 			)
 		)
-		(property "Datasheet" "https://assets.nexperia.com/documents/data-sheet/74HC_HCT165.pdf"
+		(property "Datasheet" ""
 			(at 161.29 232.41 0)
 			(hide yes)
 			(show_name no)
@@ -23694,6 +25570,17 @@
 			)
 		)
 		(property "Description" "Shift Register, 8-bit, Parallel Load"
+			(at 161.29 232.41 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "KiLib_Generator" "package/gullwing"
 			(at 161.29 232.41 0)
 			(hide yes)
 			(show_name no)
@@ -24063,6 +25950,118 @@
 			(project "rgblast-sms"
 				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
 					(reference "R40")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Device:R_Small")
+		(at 140.97 237.49 270)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "cb8ec0bc-33c1-4e29-991b-12a814e0e5ae")
+		(property "Reference" "R66"
+			(at 137.16 236.22 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "270R"
+			(at 145.796 236.22 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "rgblast-sms-footprints:R_0402_1005Metric"
+			(at 140.97 237.49 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 140.97 237.49 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" ""
+			(at 140.97 237.49 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" ""
+			(at 140.97 237.49 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "KiLib_Generator" "SMD_2terminal_chip_molded"
+			(at 140.97 237.49 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sim.Type" ""
+			(at 140.97 237.49 90)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "2"
+			(uuid "9ad865d4-0fb7-48e3-acd4-ea051209ae3b")
+		)
+		(pin "1"
+			(uuid "d9ad7cd2-1150-4aeb-8f4b-60c0101c7cdc")
+		)
+		(instances
+			(project "rgblast-sms"
+				(path "/426ca1c9-a6b5-4185-914c-298a9eb03593"
+					(reference "R66")
 					(unit 1)
 				)
 			)
@@ -25653,10 +27652,10 @@
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
-		(in_pos_files yes)
-		(dnp no)
+		(in_bom no)
+		(on_board no)
+		(in_pos_files no)
+		(dnp yes)
 		(uuid "ebc72049-d1c7-48f9-a584-567572a19caf")
 		(property "Reference" "R4"
 			(at 33.02 62.992 90)
