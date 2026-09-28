@@ -66,12 +66,13 @@ typedef struct {
     uint32_t identifier;
     uint32_t version;
     uint32_t ntsc_pal_toggle;
-    uint32_t scanlines; /* 0 off, 1-2 RGB6 LUT, 3 black, 4 grey, 5-6 RGB12 LUT, 7 blend; all RGB444 line16 */
+    uint32_t scanlines; /* 0 off, 1-2 RGB6 LUT, 3 Solid(+intensity), 5-6 RGB12 LUT, 7 blend; 4=legacy grey migrated */
+    uint32_t intensity; /* effect strength 0..100 step 10 (100=darkest, 0=none); default 50 */
 } Config;
 
 extern Config current_config;
 
-/* Primary persistence: FatFS MSC file config.txt (scanlines / rate).
+/* Primary persistence: FatFS MSC file config.txt (scanlines / intensity / rate).
  * Flash CONFIG_IDENTIFIER/VERSION sector is read once for migration if no file. */
 
 
@@ -87,4 +88,4 @@ extern Config current_config;
 
 //#define FLASH_CONFIG_OFFSET ((uint32_t)__flash_config_start - XIP_BASE)
 #define CONFIG_IDENTIFIER 0x52474253 //ASCII "RGBS"
-#define CONFIG_VERSION 0x04 /* v4 adds 70/30 two-line blend */
+#define CONFIG_VERSION 0x05 /* v5: intensity = effect strength (100=darkest) */

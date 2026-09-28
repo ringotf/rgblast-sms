@@ -72,14 +72,15 @@ void status_osd_composite_scanline(uint8_t *dst, uint16_t vis_y, uint16_t width)
 
 /* Persistent single-line settings menu overlay (no auto-expiry). Same blue plate.
  * Live L/R/U/D: status_osd_show_menu() does a partial glyph rewrite when already active.
- * First open: status_osd_menu_open_begin() then status_osd_menu_open_step() across
- * quiet/vblank ticks (plate memcpy -> glyphs -> hold -> publish); composites only when complete.
+ * Open: prepare plate+glyphs while inactive, then publish with flag flip + dmb (mirrors hide).
+ * status_osd_menu_open_begin() returns true if a rebuild is needed (caller may black-mask);
+ * false means warm reopen (badge already matches) — next open_step is flag-only.
  * Publish (menu_osd_active=1) must only run in vertical blank, never mid-active-line.
  * Menu composite uses opaque chamfer-span memcpy (no per-pixel test on bright path).
- * Hide: flags only (menu_osd_active/status_osd_active=0 + dmb); no memset/underrun. */
+ * Hide: flags only (menu_osd_active/status_osd_active=0 + dmb); badge stays warm for reopen. */
 void status_osd_show_menu(const char *text);
-void status_osd_menu_open_begin(const char *text);
-bool status_osd_menu_open_step(void); /* true when build finished (menu active) */
+bool status_osd_menu_open_begin(const char *text); /* true => rebuild pending */
+bool status_osd_menu_open_step(void); /* true when published (menu active) */
 bool status_osd_menu_open_busy(void);
 void status_osd_hide(void);
 bool status_osd_menu_is_active(void);

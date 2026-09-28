@@ -67,7 +67,7 @@ struct dvi_inst {
     int samples_per_line24;
     
     bool data_island_is_enabled;
-    volatile uint32_t scanline_mode; /* 0 off, 1-2 RGB6 LUT, 3 black, 4 grey, 5-6 RGB12 LUT, 7 blend; all via RGB444 line16 */
+    volatile uint32_t scanline_mode; /* 0 off, 1-2 RGB6 LUT, 3 Solid(+intensity), 4 legacy grey->flat, 5-6 RGB12 LUT, 7 blend */
     data_island_stream_t next_data_stream;
     audio_ring_t  audio_ring;
 
@@ -133,6 +133,15 @@ bool dvi_update_data_packet_(struct dvi_inst *inst, data_packet_t *packet);
 static inline void dvi_set_scanline(struct dvi_inst *inst, uint32_t mode) {
     inst->scanline_mode = mode;
 }
+
+/* Effect strength 0..100 in 10% steps (100=darkest, 0=none). Default 50.
+ * dvi_set_scanline_intensity: full rebuild (boot / cold path).
+ * dvi_set_scanline_intensity_live: pct + Solid flat only (menu L/R hotspot).
+ * dvi_rebuild_scanline_intensity_luts: Dim/Luma LUTs only (defer to vblank). */
+void dvi_set_scanline_intensity(uint pct);
+void dvi_set_scanline_intensity_live(uint pct);
+void dvi_rebuild_scanline_intensity_luts(void);
+uint dvi_get_scanline_intensity(void);
 
 /* Core0: encode the dim LUT line. Call from a tight loop; nothing else. */
 void dvi_poll_dim_encode(uint8_t *scanbuf1);

@@ -231,7 +231,7 @@ static inline uint8_t rgb888_to_pix6(uint8_t r, uint8_t g, uint8_t b)
 
 static const uint8_t *petscii_glyph_rows(char c)
 {
-	/* Enough for boot "RGBlast SMS" and scanline OSD labels. */
+	/* Full A-Z / a-z / 0-9 plus OSD punctuation for boot + menu labels. */
 	static const uint8_t R[8] = { 0x7c, 0x66, 0x66, 0x7c, 0x6c, 0x66, 0x66, 0x00 };
 	static const uint8_t G[8] = { 0x3c, 0x66, 0x60, 0x6e, 0x66, 0x66, 0x3c, 0x00 };
 	static const uint8_t B[8] = { 0x7c, 0x66, 0x66, 0x7c, 0x66, 0x66, 0x7c, 0x00 };
@@ -247,12 +247,26 @@ static const uint8_t *petscii_glyph_rows(char c)
 	static const uint8_t E[8] = { 0x7e, 0x60, 0x60, 0x7c, 0x60, 0x60, 0x7e, 0x00 };
 	static const uint8_t Y[8] = { 0x66, 0x66, 0x66, 0x3c, 0x18, 0x18, 0x18, 0x00 };
 	static const uint8_t H[8] = { 0x66, 0x66, 0x66, 0x7e, 0x66, 0x66, 0x66, 0x00 };
+	static const uint8_t I[8] = { 0x3c, 0x18, 0x18, 0x18, 0x18, 0x18, 0x3c, 0x00 };
+	static const uint8_t J[8] = { 0x1e, 0x0c, 0x0c, 0x0c, 0x0c, 0x6c, 0x38, 0x00 };
+	static const uint8_t N[8] = { 0x66, 0x76, 0x7e, 0x6e, 0x66, 0x66, 0x66, 0x00 };
+	static const uint8_t P[8] = { 0x7c, 0x66, 0x66, 0x7c, 0x60, 0x60, 0x60, 0x00 };
+	static const uint8_t Q[8] = { 0x3c, 0x66, 0x66, 0x66, 0x6a, 0x3c, 0x06, 0x00 };
+	static const uint8_t T[8] = { 0x7e, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x00 };
+	static const uint8_t V[8] = { 0x66, 0x66, 0x66, 0x66, 0x66, 0x3c, 0x18, 0x00 };
+	static const uint8_t W[8] = { 0x63, 0x63, 0x63, 0x6b, 0x7f, 0x77, 0x63, 0x00 };
+	static const uint8_t X[8] = { 0x66, 0x66, 0x3c, 0x18, 0x3c, 0x66, 0x66, 0x00 };
+	static const uint8_t Z[8] = { 0x7e, 0x06, 0x0c, 0x18, 0x30, 0x60, 0x7e, 0x00 };
 	static const uint8_t D0[8] = { 0x3c, 0x66, 0x6e, 0x76, 0x66, 0x66, 0x3c, 0x00 };
 	static const uint8_t D1[8] = { 0x18, 0x38, 0x18, 0x18, 0x18, 0x18, 0x3c, 0x00 };
 	static const uint8_t D2[8] = { 0x3c, 0x66, 0x06, 0x0c, 0x18, 0x30, 0x7e, 0x00 };
+	static const uint8_t D3[8] = { 0x3c, 0x66, 0x06, 0x1c, 0x06, 0x66, 0x3c, 0x00 };
+	static const uint8_t D4[8] = { 0x0c, 0x1c, 0x3c, 0x6c, 0x7e, 0x0c, 0x0c, 0x00 };
 	static const uint8_t D5[8] = { 0x7e, 0x60, 0x7c, 0x06, 0x06, 0x66, 0x3c, 0x00 };
 	static const uint8_t D6[8] = { 0x1c, 0x30, 0x60, 0x7c, 0x66, 0x66, 0x3c, 0x00 };
 	static const uint8_t D7[8] = { 0x7e, 0x06, 0x0c, 0x18, 0x18, 0x18, 0x18, 0x00 };
+	static const uint8_t D8[8] = { 0x3c, 0x66, 0x66, 0x3c, 0x66, 0x66, 0x3c, 0x00 };
+	static const uint8_t D9[8] = { 0x3c, 0x66, 0x66, 0x3e, 0x06, 0x0c, 0x38, 0x00 };
 	static const uint8_t UD[8] = { 0x7c, 0x66, 0x66, 0x66, 0x66, 0x66, 0x7c, 0x00 };
 	static const uint8_t COLON[8] = { 0x00, 0x18, 0x18, 0x00, 0x18, 0x18, 0x00, 0x00 };
 	static const uint8_t LT[8] = { 0x0c, 0x18, 0x30, 0x60, 0x30, 0x18, 0x0c, 0x00 };
@@ -261,22 +275,30 @@ static const uint8_t *petscii_glyph_rows(char c)
 	static const uint8_t UDARROW[8] = { 0x18, 0x3c, 0x7e, 0x00, 0x7e, 0x3c, 0x18, 0x00 };
 	static const uint8_t PCT[8] = { 0x62, 0x66, 0x0c, 0x18, 0x30, 0x66, 0x46, 0x00 };
 	static const uint8_t la[8] = { 0x00, 0x00, 0x3c, 0x06, 0x3e, 0x66, 0x3e, 0x00 };
-	static const uint8_t ll[8] = { 0x38, 0x18, 0x18, 0x18, 0x18, 0x18, 0x3c, 0x00 };
-	static const uint8_t ls[8] = { 0x00, 0x00, 0x3c, 0x60, 0x3c, 0x06, 0x7c, 0x00 };
-	static const uint8_t lt[8] = { 0x18, 0x18, 0x7e, 0x18, 0x18, 0x18, 0x0e, 0x00 };
-	static const uint8_t lo[8] = { 0x00, 0x00, 0x3c, 0x66, 0x66, 0x66, 0x3c, 0x00 };
-	static const uint8_t lf[8] = { 0x1c, 0x30, 0x30, 0x7c, 0x30, 0x30, 0x30, 0x00 };
-	static const uint8_t lu[8] = { 0x00, 0x00, 0x66, 0x66, 0x66, 0x66, 0x3e, 0x00 };
-	static const uint8_t lm[8] = { 0x00, 0x00, 0x66, 0x7f, 0x7f, 0x6b, 0x63, 0x00 };
 	static const uint8_t lb[8] = { 0x60, 0x60, 0x7c, 0x66, 0x66, 0x66, 0x7c, 0x00 };
 	static const uint8_t lc[8] = { 0x00, 0x00, 0x3c, 0x60, 0x60, 0x60, 0x3c, 0x00 };
-	static const uint8_t lk[8] = { 0x60, 0x60, 0x6c, 0x78, 0x78, 0x6c, 0x66, 0x00 };
-	static const uint8_t lg[8] = { 0x00, 0x00, 0x3e, 0x66, 0x66, 0x3e, 0x06, 0x3c };
-	static const uint8_t lr[8] = { 0x00, 0x00, 0x6c, 0x76, 0x60, 0x60, 0x60, 0x00 };
+	static const uint8_t ld[8] = { 0x06, 0x06, 0x3e, 0x66, 0x66, 0x66, 0x3e, 0x00 };
 	static const uint8_t le[8] = { 0x00, 0x00, 0x3c, 0x66, 0x7e, 0x60, 0x3c, 0x00 };
-	static const uint8_t ly[8] = { 0x00, 0x00, 0x66, 0x66, 0x66, 0x3e, 0x06, 0x3c };
+	static const uint8_t lf[8] = { 0x1c, 0x30, 0x30, 0x7c, 0x30, 0x30, 0x30, 0x00 };
+	static const uint8_t lg[8] = { 0x00, 0x00, 0x3e, 0x66, 0x66, 0x3e, 0x06, 0x3c };
+	static const uint8_t lh[8] = { 0x60, 0x60, 0x7c, 0x66, 0x66, 0x66, 0x66, 0x00 };
 	static const uint8_t li[8] = { 0x18, 0x00, 0x38, 0x18, 0x18, 0x18, 0x3c, 0x00 };
+	static const uint8_t lj[8] = { 0x0c, 0x00, 0x0c, 0x0c, 0x0c, 0x6c, 0x38, 0x00 };
+	static const uint8_t lk[8] = { 0x60, 0x60, 0x6c, 0x78, 0x78, 0x6c, 0x66, 0x00 };
+	static const uint8_t ll[8] = { 0x38, 0x18, 0x18, 0x18, 0x18, 0x18, 0x3c, 0x00 };
+	static const uint8_t lm[8] = { 0x00, 0x00, 0x66, 0x7f, 0x7f, 0x6b, 0x63, 0x00 };
 	static const uint8_t ln[8] = { 0x00, 0x00, 0x6c, 0x76, 0x66, 0x66, 0x66, 0x00 };
+	static const uint8_t lo[8] = { 0x00, 0x00, 0x3c, 0x66, 0x66, 0x66, 0x3c, 0x00 };
+	static const uint8_t lp[8] = { 0x00, 0x00, 0x7c, 0x66, 0x66, 0x7c, 0x60, 0x60 };
+	static const uint8_t lq[8] = { 0x00, 0x00, 0x3e, 0x66, 0x66, 0x3e, 0x06, 0x06 };
+	static const uint8_t lr[8] = { 0x00, 0x00, 0x6c, 0x76, 0x60, 0x60, 0x60, 0x00 };
+	static const uint8_t ls[8] = { 0x00, 0x00, 0x3c, 0x60, 0x3c, 0x06, 0x7c, 0x00 };
+	static const uint8_t lt[8] = { 0x18, 0x18, 0x7e, 0x18, 0x18, 0x18, 0x0e, 0x00 };
+	static const uint8_t lu[8] = { 0x00, 0x00, 0x66, 0x66, 0x66, 0x66, 0x3e, 0x00 };
+	static const uint8_t lv[8] = { 0x00, 0x00, 0x66, 0x66, 0x66, 0x3c, 0x18, 0x00 };
+	static const uint8_t lw[8] = { 0x00, 0x00, 0x63, 0x6b, 0x7f, 0x77, 0x63, 0x00 };
+	static const uint8_t lx[8] = { 0x00, 0x00, 0x66, 0x3c, 0x18, 0x3c, 0x66, 0x00 };
+	static const uint8_t ly[8] = { 0x00, 0x00, 0x66, 0x66, 0x66, 0x3e, 0x06, 0x3c };
 	static const uint8_t lz[8] = { 0x00, 0x00, 0x7e, 0x0c, 0x18, 0x30, 0x7e, 0x00 };
 	switch (c) {
 	case 'R': return R;
@@ -294,12 +316,26 @@ static const uint8_t *petscii_glyph_rows(char c)
 	case 'E': return E;
 	case 'Y': return Y;
 	case 'H': return H;
+	case 'I': return I;
+	case 'J': return J;
+	case 'N': return N;
+	case 'P': return P;
+	case 'Q': return Q;
+	case 'T': return T;
+	case 'V': return V;
+	case 'W': return W;
+	case 'X': return X;
+	case 'Z': return Z;
 	case '0': return D0;
 	case '1': return D1;
 	case '2': return D2;
+	case '3': return D3;
+	case '4': return D4;
 	case '5': return D5;
 	case '6': return D6;
 	case '7': return D7;
+	case '8': return D8;
+	case '9': return D9;
 	case 'D': return UD;
 	case ':': return COLON;
 	case '<': return LT;
@@ -307,22 +343,30 @@ static const uint8_t *petscii_glyph_rows(char c)
 	case '^': return UDARROW;
 	case '%': return PCT;
 	case 'a': return la;
-	case 'l': return ll;
-	case 's': return ls;
-	case 't': return lt;
-	case 'o': return lo;
-	case 'f': return lf;
-	case 'u': return lu;
-	case 'm': return lm;
 	case 'b': return lb;
 	case 'c': return lc;
-	case 'k': return lk;
-	case 'g': return lg;
-	case 'r': return lr;
+	case 'd': return ld;
 	case 'e': return le;
-	case 'y': return ly;
+	case 'f': return lf;
+	case 'g': return lg;
+	case 'h': return lh;
 	case 'i': return li;
+	case 'j': return lj;
+	case 'k': return lk;
+	case 'l': return ll;
+	case 'm': return lm;
 	case 'n': return ln;
+	case 'o': return lo;
+	case 'p': return lp;
+	case 'q': return lq;
+	case 'r': return lr;
+	case 's': return ls;
+	case 't': return lt;
+	case 'u': return lu;
+	case 'v': return lv;
+	case 'w': return lw;
+	case 'x': return lx;
+	case 'y': return ly;
 	case 'z': return lz;
 	default: return NULL;
 	}
@@ -786,20 +830,19 @@ static void status_osd_paint_plate(uint8_t (*badge)[BOOT_LOGO_BADGE_W], int h)
 /* Last menu string (incl. ^ prefix) for partial glyph rewrite. */
 static char menu_osd_last[BOOT_LOGO_NCHARS + 1];
 
-/* Deferred first-open: spread across quiet/vblank ticks so one step never
- * starves dim-encode. Publish only at vblank when plate+glyphs are ready,
- * and only after one extra blank frame (HOLD) so first composite is not mid-spike.
- * IDLE -> PLATE (memcpy template) -> GLYPHS -> HOLD -> PUBLISH (menu_osd_active=1). */
+/* Deferred open: prepare badge while inactive, publish with flag flip (mirrors hide).
+ * IDLE -> PREPARE (plate memcpy + glyphs, cold only) -> PUBLISH (menu_osd_active=1).
+ * Warm reopen (badge still matches menu_osd_last): begin skips PREPARE, step is flag-only. */
 typedef enum {
 	MENU_OSD_OPEN_IDLE = 0,
-	MENU_OSD_OPEN_PLATE,
-	MENU_OSD_OPEN_GLYPHS,
-	MENU_OSD_OPEN_HOLD,    /* badge ready; composite still off for one vblank */
+	MENU_OSD_OPEN_PREPARE,
 	MENU_OSD_OPEN_PUBLISH,
 } menu_osd_open_phase_t;
 
 static menu_osd_open_phase_t menu_osd_open_phase = MENU_OSD_OPEN_IDLE;
 static char menu_osd_open_buf[BOOT_LOGO_NCHARS + 1];
+/* After first successful prepare (or live show_menu), badge RAM stays valid across hide. */
+static bool menu_badge_ready;
 
 /* Prebuilt chamfer+blue plate (no glyphs). Built once so open is memcpy+glyphs. */
 static uint8_t menu_plate_template[BOOT_LOGO_BADGE_H][BOOT_LOGO_BADGE_W];
@@ -904,6 +947,7 @@ void status_osd_show_menu(const char *text)
 	}
 
 	memcpy(menu_osd_last, buf, sizeof(menu_osd_last));
+	menu_badge_ready = true;
 
 	logo_draw_max_h = BOOT_LOGO_BADGE_H;
 	logo_glyph_dst = boot_logo_badge;
@@ -911,17 +955,38 @@ void status_osd_show_menu(const char *text)
 	__dmb();
 }
 
-void status_osd_menu_open_begin(const char *text)
+static bool status_osd_menu_text_eq(const char *a, const char *b)
+{
+	if (!a || !b) {
+		return a == b;
+	}
+	while (*a && *a == *b) {
+		a++;
+		b++;
+	}
+	return *a == *b;
+}
+
+bool status_osd_menu_open_begin(const char *text)
 {
 	menu_osd_open_buf[0] = '^';
 	menu_osd_open_buf[1] = ' ';
 	status_osd_copy_clipped(menu_osd_open_buf + 2, text, BOOT_LOGO_NCHARS - 2u);
-	/* Keep invisible until PUBLISH; composite stays off during build. */
+	/* Keep invisible until PUBLISH; composite stays off during any rebuild. */
 	menu_osd_active = false;
 	status_osd_active = false;
-	menu_osd_last[0] = 0;
-	menu_osd_open_phase = MENU_OSD_OPEN_PLATE;
 	__dmb();
+
+	/* Warm reopen: hide left badge+last text intact — open is flag-only like close. */
+	if (menu_badge_ready && status_osd_menu_text_eq(menu_osd_open_buf, menu_osd_last)) {
+		menu_osd_open_phase = MENU_OSD_OPEN_PUBLISH;
+		__dmb();
+		return false;
+	}
+
+	menu_osd_open_phase = MENU_OSD_OPEN_PREPARE;
+	__dmb();
+	return true; /* rebuild needed */
 }
 
 bool status_osd_menu_open_busy(void)
@@ -931,33 +996,23 @@ bool status_osd_menu_open_busy(void)
 
 bool status_osd_menu_open_step(void)
 {
-	/* One phase per call (caller: vblank + dim poll between). Returns true when published. */
+	/* Caller: vblank. Prepare while inactive; publish is flag+dmb only. */
 	switch (menu_osd_open_phase) {
 	case MENU_OSD_OPEN_IDLE:
 		return menu_osd_active;
 
-	case MENU_OSD_OPEN_PLATE:
-		/* ~3 KiB template copy only - no glyphs yet. */
+	case MENU_OSD_OPEN_PREPARE:
+		/* Full badge off-screen (~3 KiB memcpy + glyphs); still not compositing.
+		 * One quiet vblank of work, then next blank is flag-only publish. */
 		status_osd_ensure_menu_plate_template();
 		memcpy(menu_badge, menu_plate_template, sizeof(menu_badge));
-		menu_osd_open_phase = MENU_OSD_OPEN_GLYPHS;
-		__dmb();
-		return false;
-
-	case MENU_OSD_OPEN_GLYPHS:
 		logo_glyph_dst = menu_badge;
 		logo_draw_max_h = BOOT_LOGO_BADGE_H;
 		logo_draw_string(BOOT_LOGO_PAD_X, BOOT_LOGO_PAD_Y, menu_osd_open_buf, PIX6_WHITE);
 		memcpy(menu_osd_last, menu_osd_open_buf, sizeof(menu_osd_last));
 		logo_draw_max_h = BOOT_LOGO_BADGE_H;
 		logo_glyph_dst = boot_logo_badge;
-		/* One more vblank with composite off before publish. */
-		menu_osd_open_phase = MENU_OSD_OPEN_HOLD;
-		__dmb();
-		return false;
-
-	case MENU_OSD_OPEN_HOLD:
-		/* Badge ready; still invisible. Next vblank caller enables composite. */
+		menu_badge_ready = true;
 		menu_osd_open_phase = MENU_OSD_OPEN_PUBLISH;
 		__dmb();
 		return false;
@@ -980,9 +1035,10 @@ bool status_osd_menu_open_step(void)
 void status_osd_hide(void)
 {
 	/* Flag-only: stop compositing. No badge memset, no buffer clears, no underrun.
-	 * Next open rebuilds off-screen from the plate template before publish. */
+	 * Badge + menu_osd_last stay warm so next open can be flag-only. */
 	menu_osd_active = false;
 	status_osd_active = false;
+	menu_osd_open_phase = MENU_OSD_OPEN_IDLE;
 	__dmb();
 }
 
