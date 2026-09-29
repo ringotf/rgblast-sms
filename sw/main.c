@@ -27,6 +27,7 @@
 #include "libdvi/dvi.h"
 #include "libdvi/dvi_serialiser.h"
 #include "libdvi/dvi_timing.h"
+#include "dvi_sms.h"
 
 #include "main.h"
 #include "tusb.h"
@@ -639,7 +640,7 @@ void core1_main()
 		printf("core1_main: prefill+dvi_start\n");
 		fflush(stdout);
 		dvi_sms_prefill(&dvi0, IMAGE_DATA, 3);
-		dvi_start(&dvi0);
+		dvi_sms_start(&dvi0);
 		printf("core1_main: dvi_is_started=%d enter scanbuf\n", (int)dvi_is_started(&dvi0));
 		fflush(stdout);
 		dvi_scanbuf_main_12bpp_noqueue_sms(&dvi0, IMAGE_DATA);
@@ -2973,7 +2974,7 @@ printf("dvi settings: menu Pause+B1+B2; Up/Down item, Left/Right live value, B1/
 				if (intensity_lut_rebuild_pending) {
 					intensity_lut_rebuild_pending = false;
 					/* Sync dim-LUT mode with live scanline_mode, then rebuild. */
-					dvi_scanline_mode_changed(dvi0.scanline_mode);
+					dvi_scanline_mode_changed(dvi_get_scanline_mode());
 					osd_ur_mask_vblank_frame_tick();
 				} else {
 				osd_ur_mask_vblank_frame_tick();

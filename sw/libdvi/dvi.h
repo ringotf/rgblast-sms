@@ -35,7 +35,6 @@ struct dvi_inst {
 	struct dvi_scanline_dma_list dma_list_active;
 	struct dvi_scanline_dma_list dma_list_error;
     struct dvi_scanline_dma_list dma_list_active_blank;
-    struct dvi_scanline_dma_list dma_list_scanline;
 
 	// After a TMDS buffer has been enqueue via a control block for the last
 	// time, two IRQs must go by before freeing. The first indicates the control
@@ -61,13 +60,12 @@ struct dvi_inst {
     data_packet_t avi_info_frame;
     data_packet_t audio_clock_regeneration;
     data_packet_t audio_info_frame;
-    data_packet_t spd_info_frame;
     int audio_freq;
     int samples_per_frame;
     int samples_per_line24;
     
     bool data_island_is_enabled;
-    volatile uint32_t scanline_mode; /* 0 off, 1-2 RGB6 LUT, 3 Solid(+intensity), 4 legacy grey->flat, 5-6 RGB12 LUT, 7 blend */
+    bool scanline_is_enabled;
     data_island_stream_t next_data_stream;
     audio_ring_t  audio_ring;
 
@@ -101,8 +99,6 @@ void dvi_start(struct dvi_inst *inst);
 void dvi_scanbuf_main_12bpp(struct dvi_inst *inst);
 //void dvi_scanbuf_main_12bpp_noqueue_gg(struct dvi_inst *inst, uint16_t *scanbuf1, uint16_t *scanbuf2, uint32_t dma_chan_fb1, uint32_t dma_chan_fb2);
 //void dvi_scanbuf_main_12bpp_noqueue_sms(struct dvi_inst *inst, uint16_t *scanbuf1, uint16_t *scanbuf2, uint32_t dma_chan_fb1, uint32_t dma_chan_fb2);
-// scanbuf: 320×240 RGB222, one byte per pixel.
-void dvi_scanbuf_main_12bpp_noqueue_sms(struct dvi_inst *inst, uint8_t *scanbuf1);
 
 //Stops DVI pairs generations
 void dvi_stop(struct dvi_inst *inst);
@@ -126,45 +122,8 @@ void dvi_enable_data_island(struct dvi_inst *inst);
 void dvi_update_data_island_ptr(struct dvi_scanline_dma_list *dma_list, data_island_stream_t *stream);
 void dvi_audio_sample_buffer_set(struct dvi_inst *inst, audio_sample_t *buffer, int size);
 void dvi_set_audio_freq(struct dvi_inst *inst, int audio_freq, int cts, int n);
-/* SPD vendor<=8, product<=16; sdi e.g. 0x08 = game console */
-void dvi_set_spd_info_frame(struct dvi_inst *inst, const char *vendor, const char *product, uint8_t sdi);
 bool dvi_update_data_packet_(struct dvi_inst *inst, data_packet_t *packet);
 
-/* Notify dim LUT which scanline mode is active (rebuilds intensity table if needed). */
-void dvi_scanline_mode_changed(uint mode);
-
-/* Cold/boot: set mode + rebuild Dim/Luma LUT now. */
-static inline void dvi_set_scanline(struct dvi_inst *inst, uint32_t mode) {
-    inst->scanline_mode = mode;
-    dvi_scanline_mode_changed(mode);
-}
-
-/* Menu L/R hotspot: mode word only. Dim LUT rebuild deferred to vblank
- * (dvi_scanline_mode_changed / dvi_rebuild_scanline_intensity_luts). */
-static inline void dvi_set_scanline_live(struct dvi_inst *inst, uint32_t mode) {
-    inst->scanline_mode = mode;
-}
-
-/* Effect strength 0..100 in 10% steps (100=darkest, 0=none). Default 50.
- * dvi_set_scanline_intensity: full rebuild (boot / cold path).
- * dvi_set_scanline_intensity_live: pct + Solid flat only (menu L/R hotspot).
- * dvi_rebuild_scanline_intensity_luts: Dim/Luma LUT for active mode (defer to vblank). */
-void dvi_set_scanline_intensity(uint pct);
-void dvi_set_scanline_intensity_live(uint pct);
-void dvi_rebuild_scanline_intensity_luts(void);
-uint dvi_get_scanline_intensity(void);
-
-/* Core0: encode the dim LUT line. Call from a tight loop; nothing else. */
-void dvi_poll_dim_encode(uint8_t *scanbuf1);
-
-
-/* Underrun / late_scanline solid colour (see dvi_timing.c empty_scanline_tmds). */
-void dvi_set_underrun_rgb(uint8_t r, uint8_t g, uint8_t b);
-
-/* 0=run, 1=core0 wants pause, 2=core1 stopped, 3=core0 finished save */
-extern volatile uint32_t dvi_pause_req;
-
-void dvi_sms_prefill(struct dvi_inst *inst, uint8_t *fb, uint n_lines);
 inline dvi_blank_t *dvi_get_blank_settings(struct dvi_inst *inst) {
     return &inst->blank_settings;
 }

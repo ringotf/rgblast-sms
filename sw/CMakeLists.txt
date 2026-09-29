@@ -54,6 +54,7 @@ pico_sdk_init()
 # Config lives in the last 4 KiB of that reserve (FLASH_CONFIG_OFFSET).
 set(COMMON_SOURCES 
     main.c
+    dvi_sms.c
     boot_logo.c
     usb_descriptors.c
     usb_mode.c
