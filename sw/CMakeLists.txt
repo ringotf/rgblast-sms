@@ -244,6 +244,9 @@ foreach(_t ${project_name_ntsc} ${project_name_pal} ${project_name_pal60})
   # Reset vendor IF + 1200-baud BOOTSEL: picotool can reboot a running app
   # (pico_usb_reset; descriptor ITF 2 must match MS OS 2.0).
   target_compile_definitions(${_t} PRIVATE
+    # 6 TMDS required: prefill 3 lines x (bright+dim) = 6 bufs before DMA recycle.
+    # RAM: dedicated FatFS scratch + reclaim (no blend_lut, collapsed dim LUTs), FF_FS_TINY.
+    DVI_N_TMDS_BUFFERS=6
     PNGLE_NO_GAMMA_CORRECTION=1
     PICO_FLASH_ASSUME_CORE1_SAFE=1
     PICO_STDIO_USB_USE_DEFAULT_DESCRIPTORS=0

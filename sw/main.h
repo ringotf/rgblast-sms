@@ -1,6 +1,7 @@
 #pragma once
 
 
+
 #define sms_clock_pal_khz 53203.0f
 #define sms_clock_ntsc_khz 53693.0f
 
@@ -68,12 +69,17 @@ typedef struct {
     uint32_t ntsc_pal_toggle;
     uint32_t scanlines; /* 0 off, 1-2 RGB6 LUT, 3 Solid(+intensity), 5-6 RGB12 LUT, 7 blend; 4=legacy grey migrated */
     uint32_t intensity; /* effect strength 0..100 step 10 (100=darkest, 0=none); default 50 */
+    int32_t  flash_adc_step_mv; /* offset to base 200 mV step; -100..+100 step 10; default 0 */
+    int32_t  black_ref_lift_mv; /* offset to base 100 mV black lift; -100..+100 step 10; default 0 */
+    uint32_t sync_level_pct;    /* CSYNC PWM lo->hi percent; 0..100 step 5; default 30 */
+    uint32_t boot_logo_enable;  /* 0=off 1=on; default 1 */
 } Config;
 
 extern Config current_config;
 
-/* Primary persistence: FatFS MSC file config.txt (scanlines / intensity / rate).
- * Flash CONFIG_IDENTIFIER/VERSION sector is read once for migration if no file. */
+/* Primary persistence: FatFS MSC file config.txt (scanlines / intensity / rate /
+ * flash_adc_step_mv / black_ref_lift_mv / sync_level_pct / boot_logo).
+ * Missing/corrupt file -> apply_defaults (scanlines=0) and rewrite config.txt. */
 
 
 //extern const uint8_t __flash_config_start[];
@@ -81,11 +87,11 @@ extern Config current_config;
 // Flash map inside the 1 MiB firmware reserve (FatFS starts at 0x100000, untouched):
 //   UF2/firmware image must stay below FLASH_LOGO_OFFSET.
 //   [FLASH_LOGO_OFFSET, FLASH_CONFIG_OFFSET)  boot logo slot (hdr + up to 128×128)
-//   [FLASH_CONFIG_OFFSET, 0x100000)           legacy flash Config (migrated once to FatFS config.txt)
+//   [FLASH_CONFIG_OFFSET, 0x100000)           reserved (legacy binary config unused; txt-only now)
 #define FLASH_LOGO_OFFSET   0xFA000u
 #define FLASH_CONFIG_OFFSET (0x100000u - 4096u) /* 0xFF000 */
 #define FLASH_LOGO_SIZE     (FLASH_CONFIG_OFFSET - FLASH_LOGO_OFFSET) /* 20 KiB */
 
 //#define FLASH_CONFIG_OFFSET ((uint32_t)__flash_config_start - XIP_BASE)
 #define CONFIG_IDENTIFIER 0x52474253 //ASCII "RGBS"
-#define CONFIG_VERSION 0x05 /* v5: intensity = effect strength (100=darkest) */
+#define CONFIG_VERSION 0x06 /* in-RAM marker only; config.txt is not version-gated */

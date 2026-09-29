@@ -19,9 +19,9 @@
 
 #define FF_CODE_PAGE     437
 #define FF_USE_LFN       1
-#define FF_MAX_LFN       255
+#define FF_MAX_LFN       64
 #define FF_LFN_UNICODE   0
-#define FF_LFN_BUF       255
+#define FF_LFN_BUF       64
 #define FF_SFN_BUF       12
 #define FF_FS_RPATH      0
 
@@ -34,7 +34,7 @@
 #define FF_MIN_GPT       0x10000000
 #define FF_USE_TRIM      0
 
-#define FF_FS_TINY       0
+#define FF_FS_TINY       1
 #define FF_FS_EXFAT      0
 #define FF_FS_NORTC      1
 #define FF_NORTC_MON     1

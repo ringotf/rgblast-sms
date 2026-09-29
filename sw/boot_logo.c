@@ -38,11 +38,11 @@ static bool boot_logo_custom = false;
 static volatile bool boot_logo_active = false;
 static uint32_t boot_logo_deadline_us = 0;
 
-static uint8_t status_badge[BOOT_LOGO_BADGE_H][BOOT_LOGO_BADGE_W];
-static volatile bool status_osd_active = false;
-static uint32_t status_osd_deadline_us = 0;
-static uint8_t menu_badge[BOOT_LOGO_BADGE_H][BOOT_LOGO_BADGE_W];
-static volatile bool menu_osd_active = false;
+uint8_t status_badge[BOOT_LOGO_BADGE_H][BOOT_LOGO_BADGE_W];
+volatile bool status_osd_active = false;
+uint32_t status_osd_deadline_us = 0;
+uint8_t menu_badge[BOOT_LOGO_BADGE_H][BOOT_LOGO_BADGE_W];
+volatile bool menu_osd_active = false;
 static uint8_t logo_draw_max_h = BOOT_LOGO_BADGE_H;
 static uint8_t (*logo_glyph_dst)[BOOT_LOGO_BADGE_W] = boot_logo_badge;
 
@@ -274,6 +274,8 @@ static const uint8_t *petscii_glyph_rows(char c)
 	/* Combined up/down chevron: menu cue that Up/Down switch items. */
 	static const uint8_t UDARROW[8] = { 0x18, 0x3c, 0x7e, 0x00, 0x7e, 0x3c, 0x18, 0x00 };
 	static const uint8_t PCT[8] = { 0x62, 0x66, 0x0c, 0x18, 0x30, 0x66, 0x46, 0x00 };
+	static const uint8_t PLUS[8] = { 0x18, 0x18, 0x18, 0x7e, 0x18, 0x18, 0x18, 0x00 };
+	static const uint8_t MINUS[8] = { 0x00, 0x00, 0x00, 0x7e, 0x00, 0x00, 0x00, 0x00 };
 	static const uint8_t la[8] = { 0x00, 0x00, 0x3c, 0x06, 0x3e, 0x66, 0x3e, 0x00 };
 	static const uint8_t lb[8] = { 0x60, 0x60, 0x7c, 0x66, 0x66, 0x66, 0x7c, 0x00 };
 	static const uint8_t lc[8] = { 0x00, 0x00, 0x3c, 0x60, 0x60, 0x60, 0x3c, 0x00 };
@@ -342,6 +344,8 @@ static const uint8_t *petscii_glyph_rows(char c)
 	case '>': return GT;
 	case '^': return UDARROW;
 	case '%': return PCT;
+	case '+': return PLUS;
+	case '-': return MINUS;
 	case 'a': return la;
 	case 'b': return lb;
 	case 'c': return lc;
@@ -430,6 +434,7 @@ static void logo_draw_string(int x0, int y0, const char *s, uint8_t pix6)
 		x += BOOT_LOGO_ADVANCE;
 	}
 }
+
 
 static void logo_draw_procedural(void)
 {
@@ -726,13 +731,13 @@ bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes)
 
 static void status_osd_ensure_menu_plate_template(void);
 
-void boot_logo_init(void)
+void boot_logo_init(bool enable)
 {
 	if (!boot_logo_custom) {
 		logo_draw_procedural();
 	}
 	boot_logo_deadline_us = 0;
-	boot_logo_active = true;
+	boot_logo_active = enable;
 	/* Menu plate template built before DVI - open path stays memcpy+glyphs. */
 	status_osd_ensure_menu_plate_template();
 }
@@ -802,16 +807,6 @@ void status_osd_show(const char *text)
 	__dmb();
 	status_osd_active = true;
 	__dmb();
-}
-
-bool status_osd_is_active(void)
-{
-	return status_osd_active || menu_osd_active;
-}
-
-bool status_osd_menu_is_active(void)
-{
-	return menu_osd_active;
 }
 
 static void status_osd_paint_plate(uint8_t (*badge)[BOOT_LOGO_BADGE_W], int h)
@@ -1040,90 +1035,5 @@ void status_osd_hide(void)
 	status_osd_active = false;
 	menu_osd_open_phase = MENU_OSD_OPEN_IDLE;
 	__dmb();
-}
-
-/* Chamfer inset for row y: opaque span [lo, BOOT_LOGO_BADGE_W - lo). */
-static inline uint16_t menu_osd_chamfer_lo(uint16_t row)
-{
-	const int c = BOOT_LOGO_CHAMFER;
-	const int h = BOOT_LOGO_BADGE_H;
-	int y = (int)row;
-	int a = c - y;
-	int b = c - (h - 1 - y);
-	int lo = 0;
-	if (a > lo) lo = a;
-	if (b > lo) lo = b;
-	if (lo < 0) lo = 0;
-	return (uint16_t)lo;
-}
-
-void __not_in_flash_func(status_osd_composite_scanline)(uint8_t *dst, uint16_t vis_y, uint16_t width)
-{
-	const uint8_t *src_row;
-	uint16_t badge_h;
-
-	if (menu_osd_active) {
-		badge_h = BOOT_LOGO_BADGE_H;
-		if (vis_y < STATUS_OSD_Y) {
-			return;
-		}
-		uint16_t row = (uint16_t)(vis_y - STATUS_OSD_Y);
-		if (row >= badge_h) {
-			return;
-		}
-		src_row = menu_badge[row];
-		/* Menu plate is opaque inside chamfer: one memcpy, no per-pixel test.
-		 * Keeps bright-path OSD cost off the TMDS cliff. */
-		const uint16_t x0 = BOOT_LOGO_MARGIN_X;
-		if (x0 >= width) {
-			return;
-		}
-		uint16_t lo = menu_osd_chamfer_lo(row);
-		uint16_t hi = (uint16_t)(BOOT_LOGO_BADGE_W - lo);
-		if (hi <= lo) {
-			return;
-		}
-		uint16_t n = (uint16_t)(hi - lo);
-		if ((uint32_t)x0 + lo + n > width) {
-			if ((uint32_t)x0 + lo >= width) {
-				return;
-			}
-			n = (uint16_t)(width - x0 - lo);
-		}
-		memcpy(dst + x0 + lo, src_row + lo, n);
-		return;
-	} else if (status_osd_active) {
-		__dmb();
-		uint32_t until = status_osd_deadline_us;
-		if ((int32_t)(time_us_32() - until) >= 0) {
-			status_osd_active = false;
-			__dmb();
-			return;
-		}
-		badge_h = BOOT_LOGO_BADGE_H;
-		if (vis_y < STATUS_OSD_Y) {
-			return;
-		}
-		uint16_t row = (uint16_t)(vis_y - STATUS_OSD_Y);
-		if (row >= badge_h) {
-			return;
-		}
-		src_row = status_badge[row];
-	} else {
-		return;
-	}
-
-	const uint16_t x0 = BOOT_LOGO_MARGIN_X;
-	uint16_t n = BOOT_LOGO_BADGE_W;
-	if ((uint32_t)x0 + n > width) {
-		n = (width > x0) ? (uint16_t)(width - x0) : 0;
-	}
-	uint8_t *out = dst + x0;
-	for (uint16_t x = 0; x < n; x++) {
-		uint8_t p = src_row[x];
-		if (p != BOOT_LOGO_TRANSPARENT) {
-			out[x] = p;
-		}
-	}
 }
 

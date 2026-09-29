@@ -25,7 +25,7 @@ int flash_fat_disk_status(void);
 int flash_fat_read(uint32_t lba, uint8_t *buf, uint32_t count);
 int flash_fat_write(uint32_t lba, const uint8_t *buf, uint32_t count);
 
-// Mount FatFS. writable=false → disk reports write-protect.
+// Mount FatFS. writable=false -> disk reports write-protect.
 bool flash_fat_mount(bool writable);
 void flash_fat_unmount(void);
 
@@ -39,6 +39,7 @@ bool flash_fat_is_writable(void);
 // When true, FatFS writes use IRQ-masked flash_range_* (DVI-paused persist).
 void flash_fat_set_direct_program(bool direct);
 bool flash_fat_is_mounted(void);
+
 
 #ifdef __cplusplus
 }

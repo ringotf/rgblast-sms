@@ -60,15 +60,82 @@ bool tud_msc_start_stop_cb(uint8_t lun, uint8_t power_condition, bool start, boo
 	return true;
 }
 
+/* TinyUSB may pass a partial block (offset != 0), especially for metadata
+ * requests.  The flash backend is sector based, so preserve the untouched
+ * bytes at either end instead of silently treating offset as zero. */
+static int msc_read_bytes(uint32_t lba, uint32_t offset, uint8_t *dst, uint32_t len)
+{
+	while (len) {
+		if (offset == 0 && len >= 512) {
+			uint32_t nsec = len / 512;
+			if (flash_fat_read(lba, dst, nsec) != 0) {
+				return -1;
+			}
+			lba += nsec;
+			dst += nsec * 512;
+			len -= nsec * 512;
+			continue;
+		}
+
+		uint8_t sector[512];
+		uint32_t n = 512 - offset;
+		if (n > len) {
+			n = len;
+		}
+		if (flash_fat_read(lba, sector, 1) != 0) {
+			return -1;
+		}
+		memcpy(dst, sector + offset, n);
+		dst += n;
+		len -= n;
+		lba++;
+		offset = 0;
+	}
+	return 0;
+}
+
+static int msc_write_bytes(uint32_t lba, uint32_t offset, const uint8_t *src, uint32_t len)
+{
+	while (len) {
+		if (offset == 0 && len >= 512) {
+			uint32_t nsec = len / 512;
+			if (flash_fat_write(lba, src, nsec) != 0) {
+				return -1;
+			}
+			lba += nsec;
+			src += nsec * 512;
+			len -= nsec * 512;
+			continue;
+		}
+
+		uint8_t sector[512];
+		uint32_t n = 512 - offset;
+		if (n > len) {
+			n = len;
+		}
+		if (flash_fat_read(lba, sector, 1) != 0) {
+			return -1;
+		}
+		memcpy(sector + offset, src, n);
+		if (flash_fat_write(lba, sector, 1) != 0) {
+			return -1;
+		}
+		src += n;
+		len -= n;
+		lba++;
+		offset = 0;
+	}
+	return 0;
+}
+
 int32_t tud_msc_read10_cb(uint8_t lun, uint32_t lba, uint32_t offset, void *buffer,
 	uint32_t bufsize)
 {
 	(void)lun;
-	(void)offset;
-	if (s_ejected || !bufsize || (bufsize % 512)) {
+	if (s_ejected || !bufsize || offset >= 512) {
 		return -1;
 	}
-	if (flash_fat_read(lba, (uint8_t *)buffer, bufsize / 512) != 0) {
+	if (msc_read_bytes(lba, offset, (uint8_t *)buffer, bufsize) != 0) {
 		return -1;
 	}
 	return (int32_t)bufsize;
@@ -84,11 +151,10 @@ int32_t tud_msc_write10_cb(uint8_t lun, uint32_t lba, uint32_t offset, uint8_t *
 	uint32_t bufsize)
 {
 	(void)lun;
-	(void)offset;
-	if (s_ejected || !bufsize || (bufsize % 512)) {
+	if (s_ejected || !bufsize || offset >= 512) {
 		return -1;
 	}
-	if (flash_fat_write(lba, buffer, bufsize / 512) != 0) {
+	if (msc_write_bytes(lba, offset, buffer, bufsize) != 0) {
 		return -1;
 	}
 	return (int32_t)bufsize;

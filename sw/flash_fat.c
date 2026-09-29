@@ -22,19 +22,17 @@ static bool s_mounted;
 static bool s_direct_program;
 static FATFS s_fs;
 
-// Erase-sector RMW scratch: lazy malloc so HDMI boots do not keep 4 KiB BSS.
-// Needed only on writable paths (MSC / FatFS write / mkfs).
-static uint8_t *s_rmw;
+/*
+ * Dedicated 4 KiB erase-sector RMW scratch (BSS, not IMAGE_DATA overlay).
+ * MSC / FatFS partial-sector writes must not tear the frame.
+ * BSS cost offset elsewhere (blend_lut removed; intensity LUTs collapsed)
+ * so DVI_N_TMDS_BUFFERS=6 still fits in the remaining heap after dvi_init.
+ */
+static uint8_t s_sector_scratch[FLASH_ERASE_SIZE] __attribute__((aligned(4)));
 
 static uint8_t *rmw_buf(void)
 {
-	if (!s_rmw) {
-		s_rmw = (uint8_t *)malloc(FLASH_ERASE_SIZE);
-		if (!s_rmw) {
-			printf("flash_fat: RMW scratch malloc failed\n");
-		}
-	}
-	return s_rmw;
+	return s_sector_scratch;
 }
 
 struct erase_params {
@@ -101,7 +99,7 @@ uint32_t flash_fat_detect_size(void)
 
 	uint8_t dens = rx[3];
 	uint32_t size = 0;
-	// JEDEC density: 0x15=2MB … 0x18=16MB (also 1<<dens when 10..26).
+	// JEDEC density: 0x15=2MB ... 0x18=16MB (also 1<<dens when 10..26).
 	switch (dens) {
 	case 0x15: size = 2u * 1024u * 1024u; break;
 	case 0x16: size = 4u * 1024u * 1024u; break;

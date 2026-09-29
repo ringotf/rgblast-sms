@@ -130,14 +130,25 @@ void dvi_set_audio_freq(struct dvi_inst *inst, int audio_freq, int cts, int n);
 void dvi_set_spd_info_frame(struct dvi_inst *inst, const char *vendor, const char *product, uint8_t sdi);
 bool dvi_update_data_packet_(struct dvi_inst *inst, data_packet_t *packet);
 
+/* Notify dim LUT which scanline mode is active (rebuilds intensity table if needed). */
+void dvi_scanline_mode_changed(uint mode);
+
+/* Cold/boot: set mode + rebuild Dim/Luma LUT now. */
 static inline void dvi_set_scanline(struct dvi_inst *inst, uint32_t mode) {
+    inst->scanline_mode = mode;
+    dvi_scanline_mode_changed(mode);
+}
+
+/* Menu L/R hotspot: mode word only. Dim LUT rebuild deferred to vblank
+ * (dvi_scanline_mode_changed / dvi_rebuild_scanline_intensity_luts). */
+static inline void dvi_set_scanline_live(struct dvi_inst *inst, uint32_t mode) {
     inst->scanline_mode = mode;
 }
 
 /* Effect strength 0..100 in 10% steps (100=darkest, 0=none). Default 50.
  * dvi_set_scanline_intensity: full rebuild (boot / cold path).
  * dvi_set_scanline_intensity_live: pct + Solid flat only (menu L/R hotspot).
- * dvi_rebuild_scanline_intensity_luts: Dim/Luma LUTs only (defer to vblank). */
+ * dvi_rebuild_scanline_intensity_luts: Dim/Luma LUT for active mode (defer to vblank). */
 void dvi_set_scanline_intensity(uint pct);
 void dvi_set_scanline_intensity_live(uint pct);
 void dvi_rebuild_scanline_intensity_luts(void);
@@ -145,6 +156,7 @@ uint dvi_get_scanline_intensity(void);
 
 /* Core0: encode the dim LUT line. Call from a tight loop; nothing else. */
 void dvi_poll_dim_encode(uint8_t *scanbuf1);
+
 
 /* Underrun / late_scanline solid colour (see dvi_timing.c empty_scanline_tmds). */
 void dvi_set_underrun_rgb(uint8_t r, uint8_t g, uint8_t b);
