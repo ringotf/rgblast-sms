@@ -11,22 +11,27 @@
 
 #define __dvi_func(f) __not_in_flash_func(f)
 
-static uint8_t empty_scanline[320] __attribute__((aligned(4)));
+/* aligned(8): RGB332 expand uses an 8-pixel loop only when the source is 8-aligned. */
+static uint8_t empty_scanline[320] __attribute__((aligned(8)));
 /* Line scratch only (full 16-bit FB overflows RAM). Dim modes 1-7 use
  * encode_line16 on core0. Bright uses RGB222->RGB332 LUT then 8bpp encode.
  */
 static uint16_t encode_line16[320] __attribute__((aligned(4)));
 /* Bright: RGB222 -> RGB332 scratch (keeps FB as RGB222). Dim Off reuses encode_line16
  * as uint8 scratch (modes 1-7 use encode_line16 as uint16; never concurrent). */
-static uint8_t encode_line8[320] __attribute__((aligned(4)));
+static uint8_t encode_line8[320] __attribute__((aligned(8)));
 /* RGB222 index -> RGB332 byte for bright 8bpp encode (spare low bits of R/G for grades). */
 static uint8_t bright_rgb332_lut[64];
 /* All normal modes: RGB222 index -> uint16 RGB444 (DVI_12BPP_* packing). */
-static uint16_t scanline_lut16_off[64]; /* mode 0 / mode7 expand: shifted RGB332->RGB444 */
+static uint16_t scanline_lut16_off[64]; /* shifted RGB332->RGB444 fallback */
 /* Single intensity-dependent dim LUT (modes 1/2/5/6). Content rebuilt for active mode. */
 static uint16_t scanline_lut_dim[64];
 static uint scanline_lut_dim_mode = 1u; /* which mode scanline_lut_dim currently holds */
-/* Mode 7: RGB222 50/30/20 blend computed inline (no 4 KiB blend_lut BSS). */
+/* Mode 7: lut[cur][next] RGB444. Row stride is 128 bytes, so the fill is
+ * scale-and-add rather than pack-with-OR. 64*64 uint16 = 8 KiB.
+ * Intensity lerps expanded RGB444 from the current pixel (0)
+ * to a 50/50 mix with the next line (100). */
+static uint16_t scanline_blend_lut[64][64];
 /* Mode 3 (Solid): flat RGB444; intensity=effect (100% black .. 0% white). Mode 4 legacy grey maps here. */
 static uint16_t rgb444_scanline_flat;
 static uint scanline_intensity_pct = 50u; /* 0..100 in 10% steps; default matches old hard 50% */
@@ -95,6 +100,17 @@ static inline void fill_line16_const(uint16_t *dst, uint16_t rgb444, uint n)
 	}
 }
 
+static inline void fill_line16_blend(
+	uint16_t *dst, const uint8_t *pix, const uint8_t *nbr)
+{
+	const uint8_t *end = pix + (uint)pixels_in_scanline;
+	do {
+		uint a = *pix++;
+		uint b = *nbr++;
+		*dst++ = scanline_blend_lut[a][b];
+	} while (pix != end);
+}
+
 /* Solid flat only: intensity 100% -> 0x0000, 70% -> ~0x0555 (old Grey), 0% -> 0x0FFF. */
 static void scanline_update_flat(void)
 {
@@ -124,6 +140,46 @@ static inline uint16_t rgb444_from_rgb332_shift(uint r2, uint g2, uint b2)
 	return (uint16_t)((r4 << 8) | (g4 << 4) | b4);
 }
 
+/* 16 channel pairs, then 4096 stores. The /200 stays in the 4x4 table so a
+ * vblank rebuild does not run thousands of divides.
+ * Channel = (cur * (200 - pct) + next * pct) / 200 in expanded RGB444.
+ * Intensity 0 is the current pixel; 100 is 50/50 with the next line. */
+static void scanline_rebuild_blend_lut(void)
+{
+	uint pct = scanline_intensity_pct;
+	if (pct > 100u) {
+		pct = 100u;
+	}
+	uint cur_w = 200u - pct;
+	uint8_t rg[4][4];
+	uint8_t bln[4][4];
+
+	for (uint ca = 0; ca < 4u; ca++) {
+		uint full_a_rg = (uint)rgb332_expand2to3[ca] << 1u;
+		uint full_a_b = ca << 2u;
+		for (uint cb = 0; cb < 4u; cb++) {
+			uint full_b_rg = (uint)rgb332_expand2to3[cb] << 1u;
+			uint full_b_b = cb << 2u;
+			rg[ca][cb] = (uint8_t)((full_a_rg * cur_w + full_b_rg * pct) / 200u);
+			bln[ca][cb] = (uint8_t)((full_a_b * cur_w + full_b_b * pct) / 200u);
+		}
+	}
+	for (uint a = 0; a < 64u; a++) {
+		uint ar = (a >> 4) & 3u;
+		uint ag = (a >> 2) & 3u;
+		uint ab = a & 3u;
+		for (uint b = 0; b < 64u; b++) {
+			uint br = (b >> 4) & 3u;
+			uint bg = (b >> 2) & 3u;
+			uint bb = b & 3u;
+			scanline_blend_lut[a][b] = (uint16_t)(
+				((uint)rg[ar][br] << 8) |
+				((uint)rg[ag][bg] << 4) |
+				bln[ab][bb]);
+		}
+	}
+}
+
 /* Rebuild intensity-dependent dim LUT for the active mode only (saves 3x64 uint16 BSS). */
 static void scanline_rebuild_intensity_luts(void)
 {
@@ -134,6 +190,10 @@ static void scanline_rebuild_intensity_luts(void)
 	/* Dim-line brightness level (legacy LUT scale): invert effect strength. */
 	uint level = 100u - pct;
 	uint mode = scanline_lut_dim_mode;
+	if (mode == 7u) {
+		scanline_rebuild_blend_lut();
+		return;
+	}
 	/* Modes that do not use scanline_lut_dim: leave table untouched. */
 	if (mode != 1u && mode != 2u && mode != 5u && mode != 6u) {
 		return;
@@ -200,7 +260,7 @@ static void dvi_sms_ensure_luts(void);
 void dvi_scanline_mode_changed(uint mode)
 {
 	scanline_lut_dim_mode = mode;
-	if (mode == 1u || mode == 2u || mode == 5u || mode == 6u) {
+	if (mode == 1u || mode == 2u || mode == 5u || mode == 6u || mode == 7u) {
 		scanline_rebuild_intensity_luts();
 	}
 }
@@ -226,8 +286,7 @@ uint32_t dvi_get_scanline_mode(void)
 
 static void scanline_rebuild_static_luts(void)
 {
-	/* Off expand + bright RGB332 map: intensity-independent; once at init.
-	 * Mode-7 blend is computed inline (no blend_lut BSS). */
+	/* Off expand + bright RGB332 map: intensity-independent; once at init. */
 	/* Bit-replicate 2->3 for R/G into rrrgggbb; B remains 2-bit (no 3rd bit). */
 	for (uint p = 0; p < 64u; p++) {
 		uint r = (p >> 4) & 3u;
@@ -240,20 +299,13 @@ static void scanline_rebuild_static_luts(void)
 	}
 }
 
-/* Mode 7: 50/30/20 weighted blend of RGB222 indices a (cur) and b (next). */
-static inline uint8_t scanline_blend_rgb222(uint8_t a, uint8_t b)
-{
-	uint r = (((a >> 4) & 3u) * 5u + ((b >> 4) & 3u) * 3u) / 10u;
-	uint g = (((a >> 2) & 3u) * 5u + ((b >> 2) & 3u) * 3u) / 10u;
-	uint bl = ((a & 3u) * 5u + (b & 3u) * 3u) / 10u;
-	return (uint8_t)((r << 4) | (g << 2) | bl);
-}
-
 static void scanline_lut_init(void)
 {
-	/* Full cold init: static tables + flat + intensity LUTs. */
+	/* Full cold init: static tables + flat + intensity LUTs.
+	 * Blend table uses the default pct; set_scanline rebuilds it if mode is 7. */
 	scanline_rebuild_static_luts();
 	scanline_update_flat();
+	scanline_rebuild_blend_lut();
 	scanline_rebuild_intensity_luts();
 }
 
@@ -326,7 +378,7 @@ void __not_in_flash_func(dvi_poll_dim_encode)(uint8_t *scanbuf1)
 	uint32_t id = dim_job_id;
 	dim_job_pending = 0;
 
-	if (boot_logo_is_active()) {
+	if (boot_logo_active) {
 		/* Logo splash: legacy RGB222/6bpp. Composite + dual RGB332 underruns; grade match N/A. */
 		dvi_encode_rgb222_into((const uint32_t *)pix, buf, dim_job_inst->timing->h_active_pixels);
 	} else if (mode == 0) {
@@ -342,9 +394,7 @@ void __not_in_flash_func(dvi_poll_dim_encode)(uint8_t *scanbuf1)
 			fill_line16_const(encode_line16, rgb444_scanline_flat, (uint)pixels_in_scanline);
 		} else if (mode == 7) {
 			const uint8_t *nbr = dim_pix_next ? dim_pix_next : pix;
-			for (uint i = 0; i < (uint)pixels_in_scanline; i++) {
-				encode_line16[i] = scanline_lut16_off[scanline_blend_rgb222(pix[i], nbr[i])];
-			}
+			fill_line16_blend(encode_line16, pix, nbr);
 		} else {
 			fill_line16_from_lut(encode_line16, pix, scanline_lut16_off, (uint)pixels_in_scanline);
 		}
@@ -381,6 +431,29 @@ static void dvi_recycle_tmds_buffers(struct dvi_inst *inst)
 }
 
 
+/* Logo/OSD composite for the bright line only. Called after dim_job_pending so
+ * the copy overlaps core 0's blend instead of running before the line starts. */
+static const uint8_t *__dvi_func(bright_pix_overlay)(const uint8_t *pix, uint16_t y)
+{
+	const bool logo = boot_logo_active
+		&& y >= (uint16_t)BOOT_LOGO_MARGIN_Y
+		&& y < (uint16_t)(BOOT_LOGO_MARGIN_Y + BOOT_LOGO_PNG_MAX_H);
+	const bool osd = (status_osd_active || menu_osd_active)
+		&& y >= (uint16_t)STATUS_OSD_Y
+		&& y < (uint16_t)(STATUS_OSD_Y + BOOT_LOGO_BADGE_H);
+	if (!logo && !osd) {
+		return pix;
+	}
+	memcpy(empty_scanline, pix, pixels_in_scanline);
+	if (logo) {
+		boot_logo_composite_scanline(empty_scanline, y, sms_pixel_width);
+	}
+	if (osd) {
+		status_osd_composite_scanline(empty_scanline, y, sms_pixel_width);
+	}
+	return empty_scanline;
+}
+
 static void __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t *pix, const uint8_t *pix_next)
 {
 	/* Dual-core hybrid: bright RGB332-LUT/8bpp on core1 (logo: legacy RGB222);
@@ -411,7 +484,8 @@ static void __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t 
 	dim_job_id++;
 	__dmb();
 	dim_job_pending = 1;
-	if (boot_logo_is_active()) {
+	pix = bright_pix_overlay(pix, (uint16_t)dim_line_index);
+	if (boot_logo_active) {
 		/* Logo: cheap RGB222/6bpp (matches dim logo path; avoids RGB332 LUT underrun). */
 		dvi_encode_rgb222_into((const uint32_t *)pix, bright, inst->timing->h_active_pixels);
 	} else {
@@ -466,25 +540,6 @@ void dvi_sms_prefill(struct dvi_inst *inst, uint8_t *fb, uint n_lines)
 		const uint8_t *pix_next = (y + 1u < (uint)sms_pixel_height)
 			? fb + (y + 1u) * (uint)pixels_in_scanline
 			: NULL;
-		{
-			/* Logo/OSD: composite into empty_scanline for bright only; dim reads bare FB. */
-			const bool logo = boot_logo_is_active()
-				&& (uint16_t)y >= (uint16_t)BOOT_LOGO_MARGIN_Y
-				&& (uint16_t)y < (uint16_t)(BOOT_LOGO_MARGIN_Y + BOOT_LOGO_PNG_MAX_H);
-			const bool osd = status_osd_is_active()
-				&& (uint16_t)y >= (uint16_t)STATUS_OSD_Y
-				&& (uint16_t)y < (uint16_t)(STATUS_OSD_Y + BOOT_LOGO_BADGE_H);
-			if (logo || osd) {
-				memcpy(empty_scanline, pix, pixels_in_scanline);
-				if (logo) {
-					boot_logo_composite_scanline(empty_scanline, (uint16_t)y, sms_pixel_width);
-				}
-				if (osd) {
-					status_osd_composite_scanline(empty_scanline, (uint16_t)y, sms_pixel_width);
-				}
-				pix = empty_scanline;
-			}
-		}
 		dim_line_index = y;
 		dvi_sms_queue_line(inst, pix, pix_next);
 	}
@@ -524,32 +579,12 @@ void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_sms)(struct dvi_inst *inst, uint8
 
 		uint8_t *line = curr_framebuffer +
 			(uint32_t)y * (uint32_t)pixels_in_scanline;
-		const uint8_t *pix = line;
 		const uint8_t *pix_next = ((uint32_t)y + 1u < (uint32_t)src_lines)
 			? curr_framebuffer + ((uint32_t)y + 1u) * (uint32_t)pixels_in_scanline
 			: NULL;
-		{
-			/* Logo/OSD: composite into empty_scanline for bright only; dim reads bare FB. */
-			const bool logo = boot_logo_is_active()
-				&& y >= (uint16_t)BOOT_LOGO_MARGIN_Y
-				&& y < (uint16_t)(BOOT_LOGO_MARGIN_Y + BOOT_LOGO_PNG_MAX_H);
-			const bool osd = status_osd_is_active()
-				&& y >= (uint16_t)STATUS_OSD_Y
-				&& y < (uint16_t)(STATUS_OSD_Y + BOOT_LOGO_BADGE_H);
-			if (logo || osd) {
-				memcpy(empty_scanline, line, pixels_in_scanline);
-				if (logo) {
-					boot_logo_composite_scanline(empty_scanline, y, sms_pixel_width);
-				}
-				if (osd) {
-					status_osd_composite_scanline(empty_scanline, y, sms_pixel_width);
-				}
-				pix = empty_scanline;
-			}
-		}
 
 		dim_line_index = y;
-		dvi_sms_queue_line(inst, pix, pix_next);
+		dvi_sms_queue_line(inst, line, pix_next);
 
 		++y;
 		if (y == src_lines) {

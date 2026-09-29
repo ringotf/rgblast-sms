@@ -35,7 +35,7 @@ static const uint8_t *boot_logo_custom_pix;
 static uint8_t boot_logo_w = BOOT_LOGO_BADGE_W;
 static uint8_t boot_logo_h = BOOT_LOGO_BADGE_H;
 static bool boot_logo_custom = false;
-static volatile bool boot_logo_active = false;
+volatile bool boot_logo_active = false;
 static uint32_t boot_logo_deadline_us = 0;
 
 uint8_t status_badge[BOOT_LOGO_BADGE_H][BOOT_LOGO_BADGE_W];
@@ -740,11 +740,6 @@ void boot_logo_init(bool enable)
 	boot_logo_active = enable;
 	/* Menu plate template built before DVI - open path stays memcpy+glyphs. */
 	status_osd_ensure_menu_plate_template();
-}
-
-bool boot_logo_is_active(void)
-{
-	return boot_logo_active;
 }
 
 void __not_in_flash_func(boot_logo_composite_scanline)(uint8_t *dst, uint16_t vis_y, uint16_t width)

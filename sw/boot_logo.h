@@ -64,25 +64,19 @@
  * composites from XIP (no RAM bitmap, no FatFS cache file). */
 bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes);
 void boot_logo_init(bool enable); /* enable=false skips splash (persisted boot_logo) */
-bool boot_logo_is_active(void);
 void boot_logo_composite_scanline(uint8_t *dst, uint16_t vis_y, uint16_t width);
 
 /* Brief PETSCII badge for scanline mode (mode change + after boot logo). */
 #define STATUS_OSD_MS 6000
 void status_osd_show(const char *text);
 
-/* Hot encode/OSD path: badge RAM + flags visible so stamp/composite/is_active
- * can be __force_inline into dvi bright encode (no call / no XIP). */
+/* Hot encode/OSD path: badge RAM + flags. Callers read these directly. */
 extern uint8_t status_badge[BOOT_LOGO_BADGE_H][BOOT_LOGO_BADGE_W];
 extern uint8_t menu_badge[BOOT_LOGO_BADGE_H][BOOT_LOGO_BADGE_W];
+extern volatile bool boot_logo_active;
 extern volatile bool status_osd_active;
 extern volatile bool menu_osd_active;
 extern uint32_t status_osd_deadline_us;
-
-static __force_inline bool status_osd_is_active(void)
-{
-	return status_osd_active || menu_osd_active;
-}
 
 static __force_inline bool status_osd_menu_is_active(void)
 {

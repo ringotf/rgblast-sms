@@ -123,8 +123,9 @@ uint offset_map_program;
 uint32_t vsync_detector_pio_delay_us = 8; //anything from 20us to 150us
 
 
-// 8bpp RGB222: one byte per pixel (R2<<4)|(G2<<2)|B2 in bits 5:0.
-uint8_t IMAGE_DATA[IMAGE_SIZE_BYTES] __attribute__((aligned(4)));
+/* RGB222: one byte per pixel (R2<<4)|(G2<<2)|B2 in bits 5:0.
+ * aligned(8) so each row (320 bytes) stays 8-aligned for the RGB332 expand. */
+uint8_t IMAGE_DATA[IMAGE_SIZE_BYTES] __attribute__((aligned(8)));
 uint8_t *IMAGE_DATA_ADDRESS = IMAGE_DATA;
 // Relay DMA reloader count (kept for commented chain-reload path / undo).
 // static uint32_t map_in_transfer_count = CAPTURE_SAMPLES_PER_FRAME;
@@ -1202,7 +1203,7 @@ static void config_apply_defaults(void)
 static void config_clamp_values(void)
 {
 	config_migrate_grey_mode();
-	if (current_config.scanlines > 6u) {
+	if (current_config.scanlines > 7u) {
 		current_config.scanlines = 0u;
 	}
 	current_config.ntsc_pal_toggle = current_config.ntsc_pal_toggle ? 1u : 0u;
@@ -1230,7 +1231,7 @@ static void config_apply_key(const char *key, const char *val)
 {
 	if (strcmp(key, "scanlines") == 0) {
 		unsigned long v = strtoul(val, NULL, 10);
-		if (v <= 6u) {
+		if (v <= 7u) {
 			current_config.scanlines = (uint32_t)v;
 		}
 		return;
@@ -1344,7 +1345,7 @@ static bool config_write_file(void)
 	int n = snprintf(out, sizeof(out),
 		"# RGBlast SMS settings\n"
 		"# Edit on the USB drive.\n"
-		"# scanlines: 0=Off 1=RGB6 Dim 2=RGB6 Luma 3=Solid 5=RGB12 Dim 6=RGB12 Luma\n"
+		"# scanlines: 0=Off 1=RGB6 Dim 2=RGB6 Luma 3=Solid 5=RGB12 Dim 6=RGB12 Luma 7=Blend\n"
 		"# (legacy 4=Grey -> Solid + intensity 70)\n"
 		"scanlines=%lu\n"
 		"# intensity: effect strength 0..100 step 10 (100=darkest, 0=no effect; Solid: black..white)\n"
@@ -1622,8 +1623,8 @@ void toggle_ntsc_pal_mode()
     apply_video_rate(!current_ntsc, true);
 }
 
-/* Menu cycle: Off, RGB6 Dim, RGB6 Luma, Solid, RGB12 Dim, RGB12 Luma (no Grey/Blend). */
-static const uint8_t scanline_menu_modes[] = { 0u, 1u, 2u, 3u, 5u, 6u };
+/* Menu cycle: Off, RGB6 Dim, RGB6 Luma, Solid, RGB12 Dim, RGB12 Luma, Blend. */
+static const uint8_t scanline_menu_modes[] = { 0u, 1u, 2u, 3u, 5u, 6u, 7u };
 #define SCANLINE_MENU_MODE_COUNT (sizeof(scanline_menu_modes) / sizeof(scanline_menu_modes[0]))
 
 static uint32_t scanline_menu_index(uint32_t mode)
@@ -1660,7 +1661,7 @@ static const char *scanline_mode_name(uint32_t mode)
     case 4: return "Solid"; /* legacy Grey label suppressed */
     case 5: return "RGB12 Dim";
     case 6: return "RGB12 Luma";
-    case 7: return "Blend"; /* kept for DVI path; not in UI cycle */
+    case 7: return "Blend";
     default: return "Off";
     }
 }
@@ -1797,14 +1798,14 @@ static void apply_scanline_mode(uint32_t mode, bool refresh_menu, bool mark_dirt
     if (mode == 4u) {
         mode = 3u; /* legacy Grey -> Solid */
     }
-    if (mode > 6u) {
+    if (mode > 7u) {
         mode = 0u;
     }
     /* Hot path (menu L/R): mode word only - no sync LUT rebuild, no OSD glyphs.
      * Dim/Luma table refresh joins intensity_lut_rebuild_pending on vblank. */
     current_config.scanlines = mode;
     dvi_set_scanline_live(&dvi0, current_config.scanlines);
-    if (mode == 1u || mode == 2u || mode == 5u || mode == 6u) {
+    if (mode == 1u || mode == 2u || mode == 5u || mode == 6u || mode == 7u) {
         intensity_lut_rebuild_pending = true;
     }
     if (mark_dirty) {
@@ -3062,7 +3063,7 @@ printf("dvi settings: menu Pause+B1+B2; Up/Down item, Left/Right live value, B1/
 						if (pad_current.pause && pad_current.b1 && pad_current.b2) {
 							menu_open = true;
 							menu_wait_release = true;
-							menu_baseline_scanline = (current_config.scanlines <= 6u)
+							menu_baseline_scanline = (current_config.scanlines <= 7u)
 								? current_config.scanlines : 0u;
 							if (menu_baseline_scanline == 4u) {
 								menu_baseline_scanline = 3u;
