@@ -25,7 +25,7 @@
 // Number of TMDS buffers to allocate (malloc()) in DVI init. You can set this
 // to 0 if you want to allocate your own (e.g. if you want static buffers)
 #ifndef DVI_N_TMDS_BUFFERS
-#define DVI_N_TMDS_BUFFERS 6
+#define DVI_N_TMDS_BUFFERS 3
 #endif
 
 // If 1, replace the DVI serialiser with a 10n1 UART (1 start bit, 10 data
@@ -62,60 +62,8 @@
 
 // By default we go R, G, B from MSB -> LSB. Override to e.g. swap RGB <-> BGR
 
-// 12bpp layout for GG screen
-
-#ifndef DVI_12BPP_RED_MSB
-#define DVI_12BPP_RED_MSB 11
-#endif
-
-#ifndef DVI_12BPP_RED_LSB
-#define DVI_12BPP_RED_LSB 8
-#endif
-
-#ifndef DVI_12BPP_GREEN_MSB
-#define DVI_12BPP_GREEN_MSB 7
-#endif
-
-#ifndef DVI_12BPP_GREEN_LSB
-#define DVI_12BPP_GREEN_LSB 4
-#endif
-
-#ifndef DVI_12BPP_BLUE_MSB
-#define DVI_12BPP_BLUE_MSB 3
-#endif
-
-#ifndef DVI_12BPP_BLUE_LSB
-#define DVI_12BPP_BLUE_LSB 0
-#endif
-
-// 6bpp layout for SMS screen
-
-#ifndef DVI_6BPP_RED_MSB
-#define DVI_6BPP_RED_MSB 5
-#endif
-
-#ifndef DVI_6BPP_RED_LSB
-#define DVI_6BPP_RED_LSB 4
-#endif
-
-#ifndef DVI_6BPP_GREEN_MSB
-#define DVI_6BPP_GREEN_MSB 3
-#endif
-
-#ifndef DVI_6BPP_GREEN_LSB
-#define DVI_6BPP_GREEN_LSB 2
-#endif
-
-#ifndef DVI_6BPP_BLUE_MSB
-#define DVI_6BPP_BLUE_MSB 1
-#endif
-
-#ifndef DVI_6BPP_BLUE_LSB
-#define DVI_6BPP_BLUE_LSB 0
-#endif
-
-
-
+// SMS/GG channel positions live outside this library header.
+#include "dvi_sms_layout.h"
 
 // Default 8bpp layout: RGB332, {r[2:0], g[2:0], b[1:0]}
 

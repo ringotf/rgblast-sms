@@ -1,3 +1,6 @@
+#include <stdint.h>
+#include <stdbool.h>
+
 #pragma once
 
 
@@ -95,3 +98,17 @@ extern Config current_config;
 //#define FLASH_CONFIG_OFFSET ((uint32_t)__flash_config_start - XIP_BASE)
 #define CONFIG_IDENTIFIER 0x52474253 //ASCII "RGBS"
 #define CONFIG_VERSION 0x06 /* in-RAM marker only; config.txt is not version-gated */
+
+/* Shared with osd_menu.c (config clamps / live apply glue). */
+uint32_t clamp_intensity_pct(uint32_t v);
+int32_t clamp_mv_adj(int32_t v);
+uint32_t clamp_sync_level_pct(uint32_t v);
+void config_apply_defaults(void);
+bool save_config(void);
+void apply_video_rate(bool ntsc, bool mark_dirty);
+void reapply_flash_adc_from_config(void);
+void reapply_csync_from_config(void);
+
+extern volatile bool scanline_cfg_dirty;
+extern uint32_t scanline_cfg_dirty_at;
+

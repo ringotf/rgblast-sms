@@ -40,6 +40,10 @@ uint dvi_get_scanline_intensity(void);
 /* SPD vendor<=8, product<=16; sdi e.g. 0x08 = game console.
  * Queued on front-porch line 2 by dvi_sms_extra_data_packet. */
 void dvi_set_spd_info_frame(struct dvi_inst *inst, const char *vendor, const char *product, uint8_t sdi);
+
+/* Late-scanline colour. Non-zero = full, zero = black per channel.
+ * Default is red. dma_list_error points at the words this rewrites. */
+void dvi_set_underrun_rgb(uint8_t r, uint8_t g, uint8_t b);
 bool dvi_sms_extra_data_packet(struct dvi_inst *inst, data_packet_t *packet);
 
 #ifdef __cplusplus

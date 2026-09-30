@@ -250,44 +250,22 @@ const uint32_t __dvi_const(dvi_ctrl_syms)[4] = {
 	0xaaeab
 };
 
-/* Late-scanline / underrun filler (dma_list_error, solid=0). Default solid red.
- * Lane order matches TMDS: 0=blue, 1=green, 2=red. Dual-symbol words for 0x00 / 0xfc.
- * Mutable so save_config (etc.) can swap to black and restore red. */
+/* Underrun filler when the TMDS buffer is NULL. Default solid red.
+ * Not static: dvi_set_underrun_rgb() in dvi_sms.c rewrites these words,
+ * and the error DMA list points at them. Lane order is blue, green, red. */
 #if DVI_SYMBOLS_PER_WORD == 2
-#define DVI_TMDS_SYM_BLACK 0x7fd00u /* 0x00, 0x00 */
-#define DVI_TMDS_SYM_FULL  0xbfa01u /* 0xfc, 0xfc */
-static uint32_t __dvi_const(empty_scanline_tmds)[3] = {
-	DVI_TMDS_SYM_BLACK, /* blue off */
-	DVI_TMDS_SYM_BLACK, /* green off */
-	DVI_TMDS_SYM_FULL   /* red on */
+uint32_t __dvi_const(empty_scanline_tmds)[3] = {
+	0x7fd00u, // 0x00, 0x00
+	0x7fd00u, // 0x00, 0x00
+	0xbfa01u  // 0xfc, 0xfc
 };
 #else
-static uint32_t __attribute__((aligned(8))) __dvi_const(empty_scanline_tmds)[6] = {
-	0x100u, 0x1ffu, /* blue 0x00 */
-	0x100u, 0x1ffu, /* green 0x00 */
-	0x201u, 0x2feu  /* red 0xfc */
+uint32_t __attribute__((aligned(8))) __dvi_const(empty_scanline_tmds)[6] = {
+	0x100u, 0x1ffu, // 0x00, 0x00
+	0x100u, 0x1ffu, // 0x00, 0x00
+	0x201u, 0x2feu  // 0xfc, 0xfc
 };
 #endif
-
-/* Non-zero channel -> full TMDS; zero -> black. Affects dma_list_error immediately. */
-void dvi_set_underrun_rgb(uint8_t r, uint8_t g, uint8_t b)
-{
-#if DVI_SYMBOLS_PER_WORD == 2
-	empty_scanline_tmds[0] = b ? DVI_TMDS_SYM_FULL : DVI_TMDS_SYM_BLACK;
-	empty_scanline_tmds[1] = g ? DVI_TMDS_SYM_FULL : DVI_TMDS_SYM_BLACK;
-	empty_scanline_tmds[2] = r ? DVI_TMDS_SYM_FULL : DVI_TMDS_SYM_BLACK;
-#else
-	/* One symbol per word: even/odd pair per lane. */
-	static const uint32_t black_pair[2] = { 0x100u, 0x1ffu };
-	static const uint32_t full_pair[2]  = { 0x201u, 0x2feu };
-	const uint32_t *bp = b ? full_pair : black_pair;
-	const uint32_t *gp = g ? full_pair : black_pair;
-	const uint32_t *rp = r ? full_pair : black_pair;
-	empty_scanline_tmds[0] = bp[0]; empty_scanline_tmds[1] = bp[1];
-	empty_scanline_tmds[2] = gp[0]; empty_scanline_tmds[3] = gp[1];
-	empty_scanline_tmds[4] = rp[0]; empty_scanline_tmds[5] = rp[1];
-#endif
-}
 
 // Black
 static uint32_t __dvi_const(black_scanline_tmds)[3] = {
@@ -295,24 +273,6 @@ static uint32_t __dvi_const(black_scanline_tmds)[3] = {
 	0x7fd00u, // 0x00, 0x00
 	0x7fd00u, // 0x00, 0x00
 };
-
-/* 2-bit level 1 on all channels (tmds_table[16]). Dim gray, not black. */
-static uint32_t __dvi_const(gray_scanline_tmds)[3] = {
-	0x4fdc0u,
-	0x4fdc0u,
-	0x4fdc0u,
-};
-
-static const uint32_t *solid_tmds_syms(int solid)
-{
-	if (solid == 1) {
-		return black_scanline_tmds;
-	}
-	if (solid == 2) {
-		return gray_scanline_tmds;
-	}
-	return empty_scanline_tmds;
-}
 
 // Video Gaurdband
 static uint32_t __dvi_const(video_gaurdband_syms)[3] = {
@@ -411,7 +371,7 @@ void dvi_setup_scanline_for_vblank_with_audio(const struct dvi_timing *t, const 
 }
 
 void dvi_setup_scanline_for_active(const struct dvi_timing *t, const struct dvi_lane_dma_cfg dma_cfg[],
-		uint32_t *tmdsbuf, struct dvi_scanline_dma_list *l, int solid) {
+		uint32_t *tmdsbuf, struct dvi_scanline_dma_list *l, bool black) {
 
 	const uint32_t *sym_hsync_off = get_ctrl_sym(!t->v_sync_polarity, !t->h_sync_polarity);
 	const uint32_t *sym_hsync_on  = get_ctrl_sym(!t->v_sync_polarity,  t->h_sync_polarity);
@@ -436,14 +396,14 @@ void dvi_setup_scanline_for_active(const struct dvi_timing *t, const struct dvi_
 		}
 		else {
 			// Use read ring to repeat the correct DC-balanced symbol pair on blank scanlines (4 or 8 byte period)
-			_set_data_cb(&cblist[target_block], &dma_cfg[i], &solid_tmds_syms(solid)[2 * i / DVI_SYMBOLS_PER_WORD],
+			_set_data_cb(&cblist[target_block], &dma_cfg[i], &(black ? black_scanline_tmds : empty_scanline_tmds)[2 * i / DVI_SYMBOLS_PER_WORD],
 				t->h_active_pixels / DVI_SYMBOLS_PER_WORD, DVI_SYMBOLS_PER_WORD == 2 ? 2 : 3, false);
 		}
 	}
 }
 
 void dvi_setup_scanline_for_active_with_audio(const struct dvi_timing *t, const struct dvi_lane_dma_cfg dma_cfg[],
-		uint32_t *tmdsbuf, struct dvi_scanline_dma_list *l, int solid) {
+		uint32_t *tmdsbuf, struct dvi_scanline_dma_list *l, bool black) {
 
 	const uint32_t *sym_hsync_off = get_ctrl_sym(!t->v_sync_polarity, !t->h_sync_polarity);
 	const uint32_t *sym_hsync_on  = get_ctrl_sym(!t->v_sync_polarity,  t->h_sync_polarity);
@@ -480,7 +440,7 @@ void dvi_setup_scanline_for_active_with_audio(const struct dvi_timing *t, const 
 						 t->h_active_pixels / DVI_SYMBOLS_PER_WORD, 0, false);
 		} else {
 			// Use read ring to repeat the correct DC-balanced symbol pair on blank scanlines (4 or 8 byte period)
-			_set_data_cb(&cblist[active_block], &dma_cfg[i], &solid_tmds_syms(solid)[2 * i / DVI_SYMBOLS_PER_WORD],
+			_set_data_cb(&cblist[active_block], &dma_cfg[i], &(black ? black_scanline_tmds : empty_scanline_tmds)[2 * i / DVI_SYMBOLS_PER_WORD],
 						 t->h_active_pixels / DVI_SYMBOLS_PER_WORD, DVI_SYMBOLS_PER_WORD == 2 ? 2 : 3, false);
 		}
 	}

@@ -24,9 +24,10 @@
 #define BOOT_LOGO_BADGE_H     (BOOT_LOGO_TEXT_H + 2 * BOOT_LOGO_PAD_Y)
 /* Status/menu OSD: bottom-aligned in the 240-line SMS frame. */
 #define STATUS_OSD_Y         (240 - BOOT_LOGO_BADGE_H)
-/* Decoded PNG staging uses IMAGE_DATA scratch; pixels persist in firmware flash. */
-#define BOOT_LOGO_PNG_MAX_W   128
-#define BOOT_LOGO_PNG_MAX_H   128
+/* Decoded PNG is staged in IMAGE_DATA, then kept in a RAM bitmap for composite.
+ * Larger pictures are cropped to the top-left of this box. */
+#define BOOT_LOGO_PNG_MAX_W   96
+#define BOOT_LOGO_PNG_MAX_H   96
 #define BOOT_LOGO_TRANSPARENT 0xff
 
 #define PIX6_WHITE            0x3f
@@ -52,7 +53,7 @@
 #define FLASH_LOGO_OFFSET     0xFA000u
 #endif
 #ifndef FLASH_LOGO_SIZE
-/* 0xFA000 .. 0xFF000 = 20 KiB (5×4K); enough for hdr + 128×128. */
+/* 0xFA000 .. 0xFF000 = 20 KiB (5×4K); enough for hdr + 96×96. */
 #define FLASH_LOGO_SIZE       (FLASH_CONFIG_OFFSET - FLASH_LOGO_OFFSET)
 #endif
 
@@ -61,22 +62,15 @@
 
 /* Decode logo.png using caller scratch (e.g. IMAGE_DATA). pngle_t + bump at the
  * start; staging pixels at the end. On success, programs FLASH_LOGO_OFFSET and
- * composites from XIP (no RAM bitmap, no FatFS cache file). */
+ * copies the pixels into RAM for the encode path (no XIP read per line). */
 bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes);
 void boot_logo_init(bool enable); /* enable=false skips splash (persisted boot_logo) */
 void boot_logo_composite_scanline(uint8_t *dst, uint16_t vis_y, uint16_t width);
 
-/* Brief PETSCII badge for scanline mode (mode change + after boot logo). */
-#define STATUS_OSD_MS 6000
-void status_osd_show(const char *text);
-
 /* Hot encode/OSD path: badge RAM + flags. Callers read these directly. */
-extern uint8_t status_badge[BOOT_LOGO_BADGE_H][BOOT_LOGO_BADGE_W];
 extern uint8_t menu_badge[BOOT_LOGO_BADGE_H][BOOT_LOGO_BADGE_W];
 extern volatile bool boot_logo_active;
-extern volatile bool status_osd_active;
 extern volatile bool menu_osd_active;
-extern uint32_t status_osd_deadline_us;
 
 static __force_inline bool status_osd_menu_is_active(void)
 {
@@ -105,77 +99,43 @@ static __force_inline void status_osd_stamp_rgb332(uint8_t *dst332, uint16_t vis
 {
 	const uint8_t *src_row;
 	uint16_t row;
-	bool menu;
 
 	if (!dst332 || !lut222_to_332) {
 		return;
 	}
-	if (menu_osd_active) {
-		if (vis_y < STATUS_OSD_Y) {
-			return;
-		}
-		row = (uint16_t)(vis_y - STATUS_OSD_Y);
-		if (row >= BOOT_LOGO_BADGE_H) {
-			return;
-		}
-		src_row = menu_badge[row];
-		menu = true;
-	} else if (status_osd_active) {
-		__dmb();
-		uint32_t until = status_osd_deadline_us;
-		if ((int32_t)(time_us_32() - until) >= 0) {
-			status_osd_active = false;
-			__dmb();
-			return;
-		}
-		if (vis_y < STATUS_OSD_Y) {
-			return;
-		}
-		row = (uint16_t)(vis_y - STATUS_OSD_Y);
-		if (row >= BOOT_LOGO_BADGE_H) {
-			return;
-		}
-		src_row = status_badge[row];
-		menu = false;
-	} else {
+	if (!menu_osd_active) {
 		return;
 	}
+	if (vis_y < STATUS_OSD_Y) {
+		return;
+	}
+	row = (uint16_t)(vis_y - STATUS_OSD_Y);
+	if (row >= BOOT_LOGO_BADGE_H) {
+		return;
+	}
+	src_row = menu_badge[row];
 
 	const uint16_t x0 = BOOT_LOGO_MARGIN_X;
 	if (x0 >= width) {
 		return;
 	}
 
-	if (menu) {
-		uint16_t lo = menu_osd_chamfer_lo(row);
-		uint16_t hi = (uint16_t)(BOOT_LOGO_BADGE_W - lo);
-		if (hi <= lo) {
+	uint16_t lo = menu_osd_chamfer_lo(row);
+	uint16_t hi = (uint16_t)(BOOT_LOGO_BADGE_W - lo);
+	if (hi <= lo) {
+		return;
+	}
+	uint16_t n = (uint16_t)(hi - lo);
+	if ((uint32_t)x0 + lo + n > width) {
+		if ((uint32_t)x0 + lo >= width) {
 			return;
 		}
-		uint16_t n = (uint16_t)(hi - lo);
-		if ((uint32_t)x0 + lo + n > width) {
-			if ((uint32_t)x0 + lo >= width) {
-				return;
-			}
-			n = (uint16_t)(width - x0 - lo);
-		}
-		uint8_t *out = dst332 + x0 + lo;
-		const uint8_t *src = src_row + lo;
-		for (uint16_t i = 0; i < n; i++) {
-			out[i] = lut222_to_332[src[i] & 63u];
-		}
-	} else {
-		uint16_t n = BOOT_LOGO_BADGE_W;
-		if ((uint32_t)x0 + n > width) {
-			n = (uint16_t)(width - x0);
-		}
-		uint8_t *out = dst332 + x0;
-		for (uint16_t x = 0; x < n; x++) {
-			uint8_t p = src_row[x];
-			if (p != BOOT_LOGO_TRANSPARENT) {
-				out[x] = lut222_to_332[p & 63u];
-			}
-		}
+		n = (uint16_t)(width - x0 - lo);
+	}
+	uint8_t *out = dst332 + x0 + lo;
+	const uint8_t *src = src_row + lo;
+	for (uint16_t i = 0; i < n; i++) {
+		out[i] = lut222_to_332[src[i] & 63u];
 	}
 }
 
@@ -185,71 +145,39 @@ static __force_inline void status_osd_composite_scanline(uint8_t *dst, uint16_t 
 	const uint8_t *src_row;
 	uint16_t badge_h;
 
-	if (menu_osd_active) {
-		badge_h = BOOT_LOGO_BADGE_H;
-		if (vis_y < STATUS_OSD_Y) {
-			return;
-		}
-		uint16_t row = (uint16_t)(vis_y - STATUS_OSD_Y);
-		if (row >= badge_h) {
-			return;
-		}
-		src_row = menu_badge[row];
-		const uint16_t x0 = BOOT_LOGO_MARGIN_X;
-		if (x0 >= width) {
-			return;
-		}
-		uint16_t lo = menu_osd_chamfer_lo(row);
-		uint16_t hi = (uint16_t)(BOOT_LOGO_BADGE_W - lo);
-		if (hi <= lo) {
-			return;
-		}
-		uint16_t n = (uint16_t)(hi - lo);
-		if ((uint32_t)x0 + lo + n > width) {
-			if ((uint32_t)x0 + lo >= width) {
-				return;
-			}
-			n = (uint16_t)(width - x0 - lo);
-		}
-		/* memcpy may not inline; word copy for opaque span. */
-		uint8_t *out = dst + x0 + lo;
-		const uint8_t *src = src_row + lo;
-		for (uint16_t i = 0; i < n; i++) {
-			out[i] = src[i];
-		}
-		return;
-	} else if (status_osd_active) {
-		__dmb();
-		uint32_t until = status_osd_deadline_us;
-		if ((int32_t)(time_us_32() - until) >= 0) {
-			status_osd_active = false;
-			__dmb();
-			return;
-		}
-		badge_h = BOOT_LOGO_BADGE_H;
-		if (vis_y < STATUS_OSD_Y) {
-			return;
-		}
-		uint16_t row = (uint16_t)(vis_y - STATUS_OSD_Y);
-		if (row >= badge_h) {
-			return;
-		}
-		src_row = status_badge[row];
-	} else {
+	if (!menu_osd_active) {
 		return;
 	}
-
+	badge_h = BOOT_LOGO_BADGE_H;
+	if (vis_y < STATUS_OSD_Y) {
+		return;
+	}
+	uint16_t row = (uint16_t)(vis_y - STATUS_OSD_Y);
+	if (row >= badge_h) {
+		return;
+	}
+	src_row = menu_badge[row];
 	const uint16_t x0 = BOOT_LOGO_MARGIN_X;
-	uint16_t n = BOOT_LOGO_BADGE_W;
-	if ((uint32_t)x0 + n > width) {
-		n = (width > x0) ? (uint16_t)(width - x0) : 0;
+	if (x0 >= width) {
+		return;
 	}
-	uint8_t *out = dst + x0;
-	for (uint16_t x = 0; x < n; x++) {
-		uint8_t p = src_row[x];
-		if (p != BOOT_LOGO_TRANSPARENT) {
-			out[x] = p;
+	uint16_t lo = menu_osd_chamfer_lo(row);
+	uint16_t hi = (uint16_t)(BOOT_LOGO_BADGE_W - lo);
+	if (hi <= lo) {
+		return;
+	}
+	uint16_t n = (uint16_t)(hi - lo);
+	if ((uint32_t)x0 + lo + n > width) {
+		if ((uint32_t)x0 + lo >= width) {
+			return;
 		}
+		n = (uint16_t)(width - x0 - lo);
+	}
+	/* memcpy may not inline; word copy for opaque span. */
+	uint8_t *out = dst + x0 + lo;
+	const uint8_t *src = src_row + lo;
+	for (uint16_t i = 0; i < n; i++) {
+		out[i] = src[i];
 	}
 }
 
@@ -259,8 +187,9 @@ static __force_inline void status_osd_composite_scanline(uint8_t *dst, uint16_t 
  * status_osd_menu_open_begin() returns true if a rebuild is needed (caller may black-mask);
  * false means warm reopen (badge already matches) - next open_step is flag-only.
  * Publish (menu_osd_active=1) must only run in vertical blank, never mid-active-line.
- * Menu bright path: RGB222 composite into empty_scanline then RGB332 LUT (bright-only).
- * Hide: flags only (menu_osd_active/status_osd_active=0 + dmb); badge stays warm for reopen. */
+ * Menu bright path: RGB222 composite into empty_scanline then RGB332 LUT.
+ * Dim path stamps the same badge through the full-bright LUTs.
+ * Hide: flag only (menu_osd_active=0 + dmb); badge stays warm for reopen. */
 void status_osd_show_menu(const char *text);
 bool status_osd_menu_open_begin(const char *text); /* true => rebuild pending */
 bool status_osd_menu_open_step(void); /* true when published (menu active) */

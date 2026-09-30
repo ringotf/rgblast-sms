@@ -30,21 +30,37 @@ typedef struct __attribute__((packed)) {
 #define BOOT_LOGO_MAX_PIX     ((size_t)BOOT_LOGO_PNG_MAX_W * (size_t)BOOT_LOGO_PNG_MAX_H)
 #define FLASH_LOGO_PAYLOAD_MAX (FLASH_LOGO_HDR_SIZE + BOOT_LOGO_MAX_PIX)
 
-static uint8_t boot_logo_badge[BOOT_LOGO_BADGE_H][BOOT_LOGO_BADGE_W];
-static const uint8_t *boot_logo_custom_pix;
-static uint8_t boot_logo_w = BOOT_LOGO_BADGE_W;
+/* "RGBlast SMS": cells 0-6, one gap, cells 8-10. OSD badges stay 26 cells wide. */
+#define BOOT_LOGO_SPLASH_CELLS 11
+#define BOOT_LOGO_SPLASH_W (BOOT_LOGO_SPLASH_CELLS * BOOT_LOGO_ADVANCE + 2 * BOOT_LOGO_PAD_X)
+
+/* Splash plate and custom logo share this bitmap. Splash is 96×14 at the
+ * top; a custom picture may use the whole 96×96. Composite reads it from RAM. */
+static uint8_t boot_logo_ram[BOOT_LOGO_MAX_PIX];
+static uint8_t boot_logo_w = BOOT_LOGO_SPLASH_W;
 static uint8_t boot_logo_h = BOOT_LOGO_BADGE_H;
 static bool boot_logo_custom = false;
 volatile bool boot_logo_active = false;
 static uint32_t boot_logo_deadline_us = 0;
 
-uint8_t status_badge[BOOT_LOGO_BADGE_H][BOOT_LOGO_BADGE_W];
-volatile bool status_osd_active = false;
-uint32_t status_osd_deadline_us = 0;
 uint8_t menu_badge[BOOT_LOGO_BADGE_H][BOOT_LOGO_BADGE_W];
 volatile bool menu_osd_active = false;
 static uint8_t logo_draw_max_h = BOOT_LOGO_BADGE_H;
-static uint8_t (*logo_glyph_dst)[BOOT_LOGO_BADGE_W] = boot_logo_badge;
+/* Flat so the splash plate and the 216-wide menu badge can share the painter. */
+static uint8_t *logo_pix = boot_logo_ram;
+static int logo_pix_w = BOOT_LOGO_SPLASH_W;
+
+_Static_assert(BOOT_LOGO_SPLASH_W <= BOOT_LOGO_PNG_MAX_W, "splash wider than logo ram");
+_Static_assert(BOOT_LOGO_BADGE_H <= BOOT_LOGO_PNG_MAX_H, "splash taller than logo ram");
+_Static_assert((BOOT_LOGO_BADGE_H * BOOT_LOGO_SPLASH_W) <= (int)BOOT_LOGO_MAX_PIX,
+	"splash plate exceeds logo ram");
+
+static void logo_bind(uint8_t *pix, int w, int h)
+{
+	logo_pix = pix;
+	logo_pix_w = w;
+	logo_draw_max_h = (uint8_t)h;
+}
 
 /* --- bump allocator (used by pngle.c via -include boot_logo_png_alloc.h) --- */
 
@@ -216,9 +232,19 @@ static bool logo_flash_commit(uint8_t *payload, size_t payload_len)
 	return true;
 }
 
-static void logo_use_xip(uint16_t w, uint16_t h)
+static void logo_bind_splash(void)
 {
-	boot_logo_custom_pix = (const uint8_t *)(XIP_BASE + FLASH_LOGO_OFFSET + FLASH_LOGO_HDR_SIZE);
+	logo_bind(boot_logo_ram, BOOT_LOGO_SPLASH_W, BOOT_LOGO_BADGE_H);
+}
+
+/* Copy decoded pixels out of IMAGE_DATA before capture reuses that buffer. */
+static void logo_use_ram(uint16_t w, uint16_t h, const uint8_t *pix)
+{
+	size_t n = (size_t)w * (size_t)h;
+	if (!pix || w == 0 || h == 0 || n > BOOT_LOGO_MAX_PIX) {
+		return;
+	}
+	memcpy(boot_logo_ram, pix, n);
 	boot_logo_w = (uint8_t)w;
 	boot_logo_h = (uint8_t)h;
 	boot_logo_custom = true;
@@ -389,14 +415,15 @@ static bool logo_outside_chamfer(int x, int y, int w, int h, int c)
 
 static void logo_draw_badge(void)
 {
-	const int w = BOOT_LOGO_BADGE_W;
+	const int w = logo_pix_w;
 	const int h = (int)logo_draw_max_h;
 	const int c = BOOT_LOGO_CHAMFER;
 	const int c_in = (c > 1) ? (c - 1) : 0;
 	for (int y = 0; y < h; y++) {
+		uint8_t *row = logo_pix + (size_t)y * (size_t)w;
 		for (int x = 0; x < w; x++) {
 			if (logo_outside_chamfer(x, y, w, h, c)) continue;
-			logo_glyph_dst[y][x] = logo_outside_chamfer(x - 1, y - 1, w - 2, h - 2, c_in)
+			row[x] = logo_outside_chamfer(x - 1, y - 1, w - 2, h - 2, c_in)
 				? PIX6_LOGO_BORDER : PIX6_LOGO_BG;
 		}
 	}
@@ -417,8 +444,8 @@ static void logo_draw_char(int x0, int y0, char c, uint8_t pix6)
 				for (int sx = 0; sx < scale; sx++) {
 					int x = x0 + col * scale + sx;
 					int y = y0 + row * scale + sy;
-					if (x >= 0 && y >= 0 && x < BOOT_LOGO_BADGE_W && y < (int)logo_draw_max_h) {
-						logo_glyph_dst[y][x] = pix6;
+					if (x >= 0 && y >= 0 && x < logo_pix_w && y < (int)logo_draw_max_h) {
+						logo_pix[(size_t)y * (size_t)logo_pix_w + (size_t)x] = pix6;
 					}
 				}
 			}
@@ -438,9 +465,9 @@ static void logo_draw_string(int x0, int y0, const char *s, uint8_t pix6)
 
 static void logo_draw_procedural(void)
 {
-	logo_glyph_dst = boot_logo_badge;
-	memset(boot_logo_badge, BOOT_LOGO_TRANSPARENT, sizeof(boot_logo_badge));
-	boot_logo_w = BOOT_LOGO_BADGE_W;
+	logo_bind_splash();
+	memset(boot_logo_ram, BOOT_LOGO_TRANSPARENT, (size_t)BOOT_LOGO_BADGE_H * (size_t)BOOT_LOGO_SPLASH_W);
+	boot_logo_w = BOOT_LOGO_SPLASH_W;
 	boot_logo_h = BOOT_LOGO_BADGE_H;
 	logo_draw_badge();
 	const int a = BOOT_LOGO_ADVANCE;
@@ -720,16 +747,15 @@ bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes)
 		return false;
 	}
 
-	logo_use_xip(ctx.dw, ctx.dh);
-	printf("boot logo: pix ready %ux%u via XIP @ 0x%08lX\n",
-		(unsigned)ctx.dw, (unsigned)ctx.dh,
-		(unsigned long)(XIP_BASE + FLASH_LOGO_OFFSET + FLASH_LOGO_HDR_SIZE));
+	logo_use_ram(ctx.dw, ctx.dh, staging);
+	printf("boot logo: pix ready %ux%u in RAM\n",
+		(unsigned)ctx.dw, (unsigned)ctx.dh);
 	fflush(stdout);
 	return true;
 }
 
 
-static void status_osd_ensure_menu_plate_template(void);
+static void status_osd_ensure_menu_plate(void);
 
 void boot_logo_init(bool enable)
 {
@@ -738,8 +764,8 @@ void boot_logo_init(bool enable)
 	}
 	boot_logo_deadline_us = 0;
 	boot_logo_active = enable;
-	/* Menu plate template built before DVI - open path stays memcpy+glyphs. */
-	status_osd_ensure_menu_plate_template();
+	/* Blue plate painted into menu_badge before DVI. Open only rewrites glyphs. */
+	status_osd_ensure_menu_plate();
 }
 
 void __not_in_flash_func(boot_logo_composite_scanline)(uint8_t *dst, uint16_t vis_y, uint16_t width)
@@ -758,52 +784,13 @@ void __not_in_flash_func(boot_logo_composite_scanline)(uint8_t *dst, uint16_t vi
 	if (x0 >= width) return;
 	uint16_t n = boot_logo_w;
 	if ((uint16_t)(x0 + n) > width) n = (uint16_t)(width - x0);
-	const uint8_t *src = (boot_logo_custom && boot_logo_custom_pix)
-		? (boot_logo_custom_pix + (size_t)row * boot_logo_w)
-		: boot_logo_badge[row];
+	const uint8_t *src = boot_logo_ram + (size_t)row * (size_t)boot_logo_w;
 	uint8_t *out = dst + x0;
 	for (uint16_t x = 0; x < n; x++) {
 		uint8_t p = src[x];
 		if (p != BOOT_LOGO_TRANSPARENT) out[x] = p;
 	}
 }
-void status_osd_show(const char *text)
-{
-	if (menu_osd_active) {
-		return;
-	}
-	if (!text) {
-		text = "";
-	}
-	/* Paint off-line, then publish deadline before active so core1 cannot
-	 * observe active==1 with a stale deadline of 0 and instantly expire. */
-	logo_glyph_dst = status_badge;
-	memset(status_badge, BOOT_LOGO_TRANSPARENT, sizeof(status_badge));
-	logo_draw_badge();
-	for (int y = 0; y < BOOT_LOGO_BADGE_H; y++) {
-		for (int x = 0; x < BOOT_LOGO_BADGE_W; x++) {
-			if (status_badge[y][x] == PIX6_LOGO_BORDER) {
-				status_badge[y][x] = PIX6_WHITE;
-			} else if (status_badge[y][x] == PIX6_LOGO_BG) {
-				status_badge[y][x] = PIX6_BLUE; /* visible plate */
-			}
-		}
-	}
-	char buf[BOOT_LOGO_NCHARS + 1];
-	uint n = 0;
-	for (; text[n] && n < BOOT_LOGO_NCHARS; n++) {
-		buf[n] = text[n];
-	}
-	buf[n] = 0;
-	logo_draw_string(BOOT_LOGO_PAD_X, BOOT_LOGO_PAD_Y, buf, PIX6_WHITE);
-	logo_glyph_dst = boot_logo_badge;
-	uint32_t until = time_us_32() + (uint32_t)STATUS_OSD_MS * 1000u;
-	status_osd_deadline_us = until;
-	__dmb();
-	status_osd_active = true;
-	__dmb();
-}
-
 static void status_osd_paint_plate(uint8_t (*badge)[BOOT_LOGO_BADGE_W], int h)
 {
 	for (int y = 0; y < h; y++) {
@@ -834,22 +821,20 @@ static char menu_osd_open_buf[BOOT_LOGO_NCHARS + 1];
 /* After first successful prepare (or live show_menu), badge RAM stays valid across hide. */
 static bool menu_badge_ready;
 
-/* Prebuilt chamfer+blue plate (no glyphs). Built once so open is memcpy+glyphs. */
-static uint8_t menu_plate_template[BOOT_LOGO_BADGE_H][BOOT_LOGO_BADGE_W];
-static bool menu_plate_template_ready;
+/* Chamfer+blue plate painted once into menu_badge. Later opens only rewrite glyphs. */
+static bool menu_plate_ready;
 
-static void status_osd_ensure_menu_plate_template(void)
+static void status_osd_ensure_menu_plate(void)
 {
-	if (menu_plate_template_ready) {
+	if (menu_plate_ready) {
 		return;
 	}
-	memset(menu_plate_template, BOOT_LOGO_TRANSPARENT, sizeof(menu_plate_template));
-	logo_glyph_dst = menu_plate_template;
-	logo_draw_max_h = BOOT_LOGO_BADGE_H;
+	memset(menu_badge, BOOT_LOGO_TRANSPARENT, sizeof(menu_badge));
+	logo_bind(&menu_badge[0][0], BOOT_LOGO_BADGE_W, BOOT_LOGO_BADGE_H);
 	logo_draw_badge();
-	status_osd_paint_plate(menu_plate_template, BOOT_LOGO_BADGE_H);
-	logo_glyph_dst = boot_logo_badge;
-	menu_plate_template_ready = true;
+	status_osd_paint_plate(menu_badge, BOOT_LOGO_BADGE_H);
+	logo_bind_splash();
+	menu_plate_ready = true;
 }
 
 /* Clear glyph cells [cell0, cell0+ncells) inside the blue plate (no border touch). */
@@ -905,8 +890,7 @@ void status_osd_show_menu(const char *text)
 		return;
 	}
 
-	logo_glyph_dst = menu_badge;
-	logo_draw_max_h = BOOT_LOGO_BADGE_H;
+	logo_bind(&menu_badge[0][0], BOOT_LOGO_BADGE_W, BOOT_LOGO_BADGE_H);
 
 	/*
 	 * Live L/R/U/D: keep chamfer/plate; only rewrite glyph cells that
@@ -939,9 +923,7 @@ void status_osd_show_menu(const char *text)
 	memcpy(menu_osd_last, buf, sizeof(menu_osd_last));
 	menu_badge_ready = true;
 
-	logo_draw_max_h = BOOT_LOGO_BADGE_H;
-	logo_glyph_dst = boot_logo_badge;
-	status_osd_active = false;
+	logo_bind_splash();
 	__dmb();
 }
 
@@ -964,7 +946,6 @@ bool status_osd_menu_open_begin(const char *text)
 	status_osd_copy_clipped(menu_osd_open_buf + 2, text, BOOT_LOGO_NCHARS - 2u);
 	/* Keep invisible until PUBLISH; composite stays off during any rebuild. */
 	menu_osd_active = false;
-	status_osd_active = false;
 	__dmb();
 
 	/* Warm reopen: hide left badge+last text intact — open is flag-only like close. */
@@ -992,16 +973,14 @@ bool status_osd_menu_open_step(void)
 		return menu_osd_active;
 
 	case MENU_OSD_OPEN_PREPARE:
-		/* Full badge off-screen (~3 KiB memcpy + glyphs); still not compositing.
-		 * One quiet vblank of work, then next blank is flag-only publish. */
-		status_osd_ensure_menu_plate_template();
-		memcpy(menu_badge, menu_plate_template, sizeof(menu_badge));
-		logo_glyph_dst = menu_badge;
-		logo_draw_max_h = BOOT_LOGO_BADGE_H;
+		/* Plate is already in menu_badge. Clear the text cells and redraw glyphs.
+		 * Still not compositing. Next blank is flag-only publish. */
+		status_osd_ensure_menu_plate();
+		logo_bind(&menu_badge[0][0], BOOT_LOGO_BADGE_W, BOOT_LOGO_BADGE_H);
+		status_osd_fill_text_cells(menu_badge, 0, BOOT_LOGO_NCHARS);
 		logo_draw_string(BOOT_LOGO_PAD_X, BOOT_LOGO_PAD_Y, menu_osd_open_buf, PIX6_WHITE);
 		memcpy(menu_osd_last, menu_osd_open_buf, sizeof(menu_osd_last));
-		logo_draw_max_h = BOOT_LOGO_BADGE_H;
-		logo_glyph_dst = boot_logo_badge;
+		logo_bind_splash();
 		menu_badge_ready = true;
 		menu_osd_open_phase = MENU_OSD_OPEN_PUBLISH;
 		__dmb();
@@ -1009,8 +988,6 @@ bool status_osd_menu_open_step(void)
 
 	case MENU_OSD_OPEN_PUBLISH:
 		/* Enable composite only here (caller must be in vblank, not mid-line). */
-		status_osd_active = false;
-		__dmb();
 		menu_osd_active = true;
 		__dmb();
 		menu_osd_open_phase = MENU_OSD_OPEN_IDLE;
@@ -1027,7 +1004,6 @@ void status_osd_hide(void)
 	/* Flag-only: stop compositing. No badge memset, no buffer clears, no underrun.
 	 * Badge + menu_osd_last stay warm so next open can be flag-only. */
 	menu_osd_active = false;
-	status_osd_active = false;
 	menu_osd_open_phase = MENU_OSD_OPEN_IDLE;
 	__dmb();
 }
