@@ -7,7 +7,11 @@
 #include "pico/time.h"
 #include "hardware/sync.h"
 
-#define BOOT_LOGO_MS          5000
+/* Splash hold: 0 = off, 1..BOOT_LOGO_SEC_MAX seconds (OSD step 1).
+ * Default matches the old fixed 5s splash; legacy boot_logo on/1 maps here. */
+#define BOOT_LOGO_SEC_MAX      30u
+#define BOOT_LOGO_SEC_DEFAULT  5u
+#define BOOT_LOGO_MS           (BOOT_LOGO_SEC_DEFAULT * 1000u)
 #define BOOT_LOGO_SCALE       1
 #define BOOT_LOGO_FONT_W      8
 #define BOOT_LOGO_FONT_H      8
@@ -37,34 +41,11 @@
 #define PIX6_LOGO_BG          0x00
 #define PIX6_LOGO_BORDER      0x2a
 
-/*
- * Firmware flash map (1 MiB reserve; FatFS @ 0x100000 untouched):
- *   [0, FLASH_LOGO_OFFSET)           UF2 / firmware image (must stay below logo)
- *   [FLASH_LOGO_OFFSET, CONFIG)      boot logo slot (erase-aligned)
- *   [FLASH_CONFIG_OFFSET, 0x100000)  config sector
- *   [0x100000, …)                    FatFS
- *
- * Defaults match main.h; keep identical if both headers define them.
- */
-#ifndef FLASH_CONFIG_OFFSET
-#define FLASH_CONFIG_OFFSET   (0x100000u - 4096u)
-#endif
-#ifndef FLASH_LOGO_OFFSET
-#define FLASH_LOGO_OFFSET     0xFA000u
-#endif
-#ifndef FLASH_LOGO_SIZE
-/* 0xFA000 .. 0xFF000 = 20 KiB (5×4K); enough for hdr + 96×96. */
-#define FLASH_LOGO_SIZE       (FLASH_CONFIG_OFFSET - FLASH_LOGO_OFFSET)
-#endif
-
-#define FLASH_LOGO_MAGIC      0x4F474F4Cu /* "LOGO" LE */
-#define FLASH_LOGO_VERSION    1u
-
 /* Decode logo.png using caller scratch (e.g. IMAGE_DATA). pngle_t + bump at the
- * start; staging pixels at the end. On success, programs FLASH_LOGO_OFFSET and
- * copies the pixels into RAM for the encode path (no XIP read per line). */
+ * start; staging pixels at the end. On success, copies the pixels into RAM
+ * for the encode path. Width and height stay in RAM with the bitmap. */
 bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes);
-void boot_logo_init(bool enable); /* enable=false skips splash (persisted boot_logo) */
+void boot_logo_init(uint32_t seconds); /* 0 skips splash; else hold seconds (persisted) */
 void boot_logo_composite_scanline(uint8_t *dst, uint16_t vis_y, uint16_t width);
 
 /* Hot encode/OSD path: badge RAM + flags. Callers read these directly. */

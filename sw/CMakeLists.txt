@@ -38,6 +38,9 @@ set(project_name_ntsc RGBLAST_SMS_NTSC)
 set(project_name_pal RGBLAST_SMS_PAL )
 set(project_name_pal60 RGBLAST_SMS_PAL60 )
 
+# Single source of truth for UF2 binary-info + OSD firmware version (X.Y.Z).
+set(RGBLAST_SMS_VERSION "0.1.1")
+
 # Initialise the Raspberry Pi Pico SDK
 pico_sdk_init()
 
@@ -57,6 +60,7 @@ set(COMMON_SOURCES
     osd_menu.c
     dvi_sms.c
     boot_logo.c
+    petscii_font.c
     usb_descriptors.c
     usb_mode.c
     flash_fat.c
@@ -148,9 +152,9 @@ add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/libdvi)
 pico_set_program_name(${project_name_ntsc} "RGBlast SMS NTSC")
 pico_set_program_name(${project_name_pal} "RGBlast SMS PAL")
 pico_set_program_name(${project_name_pal} "RGBlast SMS PAL60")
-pico_set_program_version(${project_name_ntsc} "0.1")
-pico_set_program_version(${project_name_pal} "0.1")
-pico_set_program_version(${project_name_pal60} "0.1")
+pico_set_program_version(${project_name_ntsc} ${RGBLAST_SMS_VERSION})
+pico_set_program_version(${project_name_pal} ${RGBLAST_SMS_VERSION})
+pico_set_program_version(${project_name_pal60} ${RGBLAST_SMS_VERSION})
 
 #pico_enable_stdio_uart(${project_name_ntsc} 0)
 #pico_enable_stdio_uart(${project_name_pal} 0)
@@ -246,6 +250,8 @@ foreach(_t ${project_name_ntsc} ${project_name_pal} ${project_name_pal60})
   # Reset vendor IF + 1200-baud BOOTSEL: picotool can reboot a running app
   # (pico_usb_reset; descriptor ITF 2 must match MS OS 2.0).
   target_compile_definitions(${_t} PRIVATE
+    # Firmware/OSD version string from RGBLAST_SMS_VERSION (quoted for -D).
+    "RGBLAST_SMS_FW_VER=\"${RGBLAST_SMS_VERSION}\""
     # 6 TMDS required: prefill 3 lines x (bright+dim) = 6 bufs before DMA recycle.
     # RAM: dedicated FatFS scratch + reclaim (no blend_lut, collapsed dim LUTs), FF_FS_TINY.
     DVI_N_TMDS_BUFFERS=6

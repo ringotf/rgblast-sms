@@ -19,15 +19,17 @@ extern "C" {
 #define MENU_IDX_BLACK_LIFT 4u
 #define MENU_IDX_SYNC_LEVEL 5u
 #define MENU_IDX_BOOT_LOGO  6u
-#define MENU_IDX_RESET      7u
-#define MENU_ITEM_COUNT     8u
+#define MENU_IDX_FW_VER     7u
+#define MENU_IDX_RESET      8u
+#define MENU_ITEM_COUNT     9u
 #else
 #define MENU_IDX_FLASH_ADC  2u
 #define MENU_IDX_BLACK_LIFT 3u
 #define MENU_IDX_SYNC_LEVEL 4u
 #define MENU_IDX_BOOT_LOGO  5u
-#define MENU_IDX_RESET      6u
-#define MENU_ITEM_COUNT     7u
+#define MENU_IDX_FW_VER     6u
+#define MENU_IDX_RESET      7u
+#define MENU_ITEM_COUNT     8u
 #endif
 
 /* Keep underrun black after a flash save; frame service restores red. */

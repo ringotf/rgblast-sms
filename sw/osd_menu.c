@@ -30,9 +30,14 @@ void apply_video_rate(bool ntsc, bool mark_dirty);
 void reapply_flash_adc_from_config(void);
 void reapply_csync_from_config(void);
 
-/* Menu cycle: Off, RGB6 Dim, RGB6 Luma, Solid, RGB15 Dim, RGB15 Luma.
- * Blend (7) stays in the encode path but is not offered here. */
-static const uint8_t scanline_menu_modes[] = { 0u, 1u, 2u, 3u, 5u, 6u };
+/* Menu cycle indices match scanline_mode_t: Off, Solid, RGB565 Dim, RGB565 Luma.
+ * Blend (SCANLINE_BLEND) stays in the encode path but is not offered here. */
+static const uint8_t scanline_menu_modes[] = {
+	(uint8_t)SCANLINE_OFF,
+	(uint8_t)SCANLINE_SOLID,
+	(uint8_t)SCANLINE_RGB15_DIM,
+	(uint8_t)SCANLINE_RGB15_LUMA,
+};
 #define SCANLINE_MENU_MODE_COUNT (sizeof(scanline_menu_modes) / sizeof(scanline_menu_modes[0]))
 
 static uint32_t scanline_menu_index(uint32_t mode)
@@ -42,11 +47,7 @@ static uint32_t scanline_menu_index(uint32_t mode)
 			return i;
 		}
 	}
-	/* Legacy Grey (4) sits where Solid is; unknown -> Off. */
-	if (mode == 4u) {
-		return 3u;
-	}
-	return 0u;
+	return 0u; /* unknown / Blend -> Off in menu cycle */
 }
 
 static uint32_t scanline_cycle_mode(uint32_t mode, int dir)
@@ -63,13 +64,10 @@ static uint32_t scanline_cycle_mode(uint32_t mode, int dir)
 const char *scanline_mode_name(uint32_t mode)
 {
     switch (mode) {
-    case 1: return "RGB6 Dim";
-    case 2: return "RGB6 Luma";
-    case 3: return "Solid";
-    case 4: return "Solid"; /* legacy Grey label suppressed */
-    case 5: return "RGB15 Dim";
-    case 6: return "RGB15 Luma";
-    case 7: return "Blend";
+    case SCANLINE_SOLID: return "Solid";
+    case SCANLINE_RGB15_DIM: return "RGB565 Dim";
+    case SCANLINE_RGB15_LUMA: return "RGB565 Luma";
+    case SCANLINE_BLEND: return "Blend";
     default: return "Off";
     }
 }
@@ -117,8 +115,14 @@ static void format_menu_item(uint32_t item, uint32_t scanline, uint32_t intensit
 		snprintf(text, text_len, "Sync Level: < %u%% >",
 			(unsigned)current_config.sync_level_pct);
 	} else if (item == MENU_IDX_BOOT_LOGO) {
-		snprintf(text, text_len, "Boot Logo: < %s >",
-			current_config.boot_logo_enable ? "On" : "Off");
+		if (current_config.boot_logo_sec == 0u) {
+			snprintf(text, text_len, "Boot Logo: < Off >");
+		} else {
+			snprintf(text, text_len, "Boot Logo: < %lus >",
+				(unsigned long)current_config.boot_logo_sec);
+		}
+	} else if (item == MENU_IDX_FW_VER) {
+		snprintf(text, text_len, "%s", RGBLAST_SMS_FW_VER_OSD);
 	} else if (item == MENU_IDX_RESET) {
 		snprintf(text, text_len, "Reset To Default");
 	} else {
@@ -180,17 +184,16 @@ static bool intensity_lut_rebuild_pending = false;
 
 static void apply_scanline_mode(uint32_t mode, bool refresh_menu, bool mark_dirty)
 {
-    if (mode == 4u) {
-        mode = 3u; /* legacy Grey -> Solid */
-    }
-    if (mode > 7u) {
-        mode = 0u;
+    if (mode > (uint32_t)SCANLINE_MENU_MODE_MAX) {
+        mode = (uint32_t)SCANLINE_OFF;
     }
     /* Hot path (menu L/R): mode word only - no sync LUT rebuild, no OSD glyphs.
      * Dim/Luma table refresh joins intensity_lut_rebuild_pending on vblank. */
     current_config.scanlines = mode;
     dvi_set_scanline_live(&dvi0, current_config.scanlines);
-    if (mode == 1u || mode == 2u || mode == 5u || mode == 6u || mode == 7u) {
+    if (mode == (uint32_t)SCANLINE_RGB15_DIM
+        || mode == (uint32_t)SCANLINE_RGB15_LUMA
+        || mode == (uint32_t)SCANLINE_BLEND) {
         intensity_lut_rebuild_pending = true;
     }
     if (mark_dirty) {
@@ -304,15 +307,15 @@ static void osd_ur_mask_vblank_frame_tick(void)
 	}
 }
 
-/* Dirty close: black FIRST (before hide/flash), flag-only hide, save, restore red. */
-static void menu_close_dirty_save(void)
+/* Persist config.txt while DVI runs: black underrun, save, settle, dirty flags.
+ * Same path used by dirty close and Reset To Default (menu may stay open). */
+static void menu_persist_config(void)
 {
 	osd_ur_mask_until = 0; /* cancel black-mask restore; we own colour */
 	osd_ur_mask_frames = 0;
 	/* Black first - before hide or flash - so any spike is black not red. */
 	dvi_set_underrun_rgb(0, 0, 0);
 	__dmb();
-	status_osd_hide(); /* flags + dmb only */
 	bool ok = save_config();
 	/* Arm black hold; LUT flush stays deferred to vblank; late_scanline_ctr drains in IRQ. */
 	osd_menu_ur_mask_settle_after_save();
@@ -323,6 +326,18 @@ static void menu_close_dirty_save(void)
 		scanline_cfg_dirty = true;
 		scanline_cfg_dirty_at = time_us_32();
 	}
+}
+
+/* Dirty close: black FIRST (before hide/flash), flag-only hide, save, restore red. */
+static void menu_close_dirty_save(void)
+{
+	/* Black first - before hide or flash - so any spike is black not red. */
+	osd_ur_mask_until = 0;
+	osd_ur_mask_frames = 0;
+	dvi_set_underrun_rgb(0, 0, 0);
+	__dmb();
+	status_osd_hide(); /* flags + dmb only */
+	menu_persist_config();
 }
 
 /* Menu UI state (was function-static in main). */
@@ -399,11 +414,8 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 		if (pad_current.pause && pad_current.b1 && pad_current.b2) {
 			menu_open = true;
 			menu_wait_release = true;
-			menu_baseline_scanline = (current_config.scanlines <= 7u)
-				? current_config.scanlines : 0u;
-			if (menu_baseline_scanline == 4u) {
-				menu_baseline_scanline = 3u;
-			}
+			menu_baseline_scanline = (current_config.scanlines <= (uint32_t)SCANLINE_MENU_MODE_MAX)
+				? current_config.scanlines : (uint32_t)SCANLINE_OFF;
 			menu_pending_scanline = menu_baseline_scanline;
 			menu_baseline_intensity = clamp_intensity_pct(current_config.intensity);
 			menu_pending_intensity = menu_baseline_intensity;
@@ -412,7 +424,7 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 			menu_baseline_flash_adc = current_config.flash_adc_step_mv;
 			menu_baseline_black_lift = current_config.black_ref_lift_mv;
 			menu_baseline_sync_pct = current_config.sync_level_pct;
-			menu_baseline_boot_logo = current_config.boot_logo_enable;
+			menu_baseline_boot_logo = current_config.boot_logo_sec;
 			menu_item = 0u;
 			menu_osd_refresh_pending = false;
 			menu_osd_nav_refresh_pending = false;
@@ -432,12 +444,22 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 			menu_wait_release = false;
 		}
 	} else if (b1_pressed && menu_item == MENU_IDX_RESET) {
-		/* A/B1 on Reset: apply defaults, stay open, refresh OSD.
-		 * Baselines from menu-open keep dirty so Pause/B2 close will save. */
+		/* A/B1 on Reset: apply defaults, persist config.txt, stay open, refresh OSD.
+		 * On save ok, re-baseline so a later clean close will not re-save. */
 		reset_all_settings_to_defaults();
+		menu_persist_config();
 		menu_pending_scanline = current_config.scanlines;
 		menu_pending_intensity = current_config.intensity;
 		menu_pending_ntsc = !!current_config.ntsc_pal_toggle;
+		if (!scanline_cfg_dirty) {
+			menu_baseline_scanline = menu_pending_scanline;
+			menu_baseline_intensity = menu_pending_intensity;
+			menu_baseline_ntsc = menu_pending_ntsc;
+			menu_baseline_flash_adc = current_config.flash_adc_step_mv;
+			menu_baseline_black_lift = current_config.black_ref_lift_mv;
+			menu_baseline_sync_pct = current_config.sync_level_pct;
+			menu_baseline_boot_logo = current_config.boot_logo_sec;
+		}
 		if (menu_osd_open_pending || status_osd_menu_open_busy()) {
 			menu_osd_open_rebuild = begin_menu_item(
 				menu_item, menu_pending_scanline, menu_pending_intensity, menu_pending_ntsc);
@@ -465,7 +487,7 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 			|| current_config.flash_adc_step_mv != menu_baseline_flash_adc
 			|| current_config.black_ref_lift_mv != menu_baseline_black_lift
 			|| current_config.sync_level_pct != menu_baseline_sync_pct
-			|| current_config.boot_logo_enable != menu_baseline_boot_logo
+			|| current_config.boot_logo_sec != menu_baseline_boot_logo
 		) {
 			/* Dirty: black underrun, flag hide, save, restore red. */
 			menu_close_dirty_save();
@@ -473,7 +495,8 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 			/* Clean close: flags only - no underrun colour change, no printf. */
 			status_osd_hide();
 		}
-	} else if ((left_pressed || right_pressed) && menu_item != MENU_IDX_RESET) {
+	} else if ((left_pressed || right_pressed) && menu_item != MENU_IDX_RESET
+		&& menu_item != MENU_IDX_FW_VER) {
 		/* Live preview: value applies now; OSD glyphs next LATCH.
 		 * Reset row: L/R ignored (A/B1 triggers reset). */
 		if (menu_item == MENU_IDX_SCANLINE) {
@@ -512,8 +535,13 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 			current_config.sync_level_pct = clamp_sync_level_pct((uint32_t)v);
 			reapply_csync_from_config();
 		} else if (menu_item == MENU_IDX_BOOT_LOGO) {
-			current_config.boot_logo_enable =
-				current_config.boot_logo_enable ? 0u : 1u;
+			uint32_t s = current_config.boot_logo_sec;
+			if (left_pressed) {
+				s = (s == 0u) ? BOOT_LOGO_SEC_MAX : (s - 1u);
+			} else {
+				s = (s >= BOOT_LOGO_SEC_MAX) ? 0u : (s + 1u);
+			}
+			current_config.boot_logo_sec = s;
 		}
 		if (menu_osd_open_pending || status_osd_menu_open_busy()) {
 			/* Rare: nav during staged open; retarget open buffer. */

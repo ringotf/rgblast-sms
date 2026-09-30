@@ -66,38 +66,57 @@ extern volatile uint16_t sms_v_lines_to_skip;
 
 
 
+/* Scanline dim modes. OSD menu cycles 0..3; Blend kept for encode only (not in menu).
+ * Indices match the OSD cycle; SCANLINE_RGB15_* enums keep config values; pack/encode is RGB565. */
+typedef enum {
+    SCANLINE_OFF = 0,
+    SCANLINE_SOLID = 1,
+    SCANLINE_RGB15_DIM = 2,
+    SCANLINE_RGB15_LUMA = 3,
+    SCANLINE_BLEND = 4, /* encode path only; hidden from OSD / config menu */
+} scanline_mode_t;
+
+#define SCANLINE_MENU_MODE_MAX SCANLINE_RGB15_LUMA /* last menu-visible mode (0..3) */
+
 typedef struct {
     uint32_t identifier;
     uint32_t version;
     uint32_t ntsc_pal_toggle;
-    uint32_t scanlines; /* 0 off, 1-2 RGB6 LUT, 3 Solid(+intensity), 5-6 RGB15 LUT, 7 blend; all 16bpp dim share RGB555; 4=legacy grey migrated */
+    uint32_t scanlines; /* scanline_mode_t: 0 Off, 1 Solid(+intensity), 2 RGB565 Dim, 3 RGB565 Luma; 4 Blend encode-only unused in menu; dim share RGB565 */
     uint32_t intensity; /* effect strength 0..100 step 10 (100=darkest, 0=none); default 50 */
     int32_t  flash_adc_step_mv; /* offset to base 200 mV step; -100..+100 step 10; default 0 */
     int32_t  black_ref_lift_mv; /* offset to base 100 mV black lift; -100..+100 step 10; default 0 */
     uint32_t sync_level_pct;    /* CSYNC PWM lo->hi percent; 0..100 step 5; default 30 */
-    uint32_t boot_logo_enable;  /* 0=off 1=on; default 1 */
+    uint32_t boot_logo_sec;     /* splash seconds; 0=off, 1..30; default 5 */
 } Config;
 
 extern Config current_config;
 
 /* Primary persistence: FatFS MSC file config.txt (scanlines / intensity / rate /
- * flash_adc_step_mv / black_ref_lift_mv / sync_level_pct / boot_logo).
+ * flash_adc_step_mv / black_ref_lift_mv / sync_level_pct / boot_logo_sec).
  * Missing/corrupt file -> apply_defaults (scanlines=0) and rewrite config.txt. */
 
 
 //extern const uint8_t __flash_config_start[];
 
-// Flash map inside the 1 MiB firmware reserve (FatFS starts at 0x100000, untouched):
-//   UF2/firmware image must stay below FLASH_LOGO_OFFSET.
-//   [FLASH_LOGO_OFFSET, FLASH_CONFIG_OFFSET)  boot logo slot (hdr + up to 128×128)
-//   [FLASH_CONFIG_OFFSET, 0x100000)           reserved (legacy binary config unused; txt-only now)
-#define FLASH_LOGO_OFFSET   0xFA000u
+// Flash map inside the 1 MiB firmware reserve (FatFS starts at 0x100000, untouched).
+// The boot logo is decoded into RAM each boot; nothing is programmed for it.
+//   [FLASH_CONFIG_OFFSET, 0x100000)  reserved (legacy binary config unused; txt-only now)
 #define FLASH_CONFIG_OFFSET (0x100000u - 4096u) /* 0xFF000 */
-#define FLASH_LOGO_SIZE     (FLASH_CONFIG_OFFSET - FLASH_LOGO_OFFSET) /* 20 KiB */
 
 //#define FLASH_CONFIG_OFFSET ((uint32_t)__flash_config_start - XIP_BASE)
 #define CONFIG_IDENTIFIER 0x52474253 //ASCII "RGBS"
 #define CONFIG_VERSION 0x06 /* in-RAM marker only; config.txt is not version-gated */
+
+/* OSD firmware version string. RGBLAST_SMS_FW_VER is injected by CMake from
+ * RGBLAST_SMS_VERSION (-DRGBLAST_SMS_FW_VER="X.Y.Z"); do not hard-code it here. */
+#ifndef RGBLAST_SMS_FW_VER
+#error "RGBLAST_SMS_FW_VER must come from CMake RGBLAST_SMS_VERSION"
+#endif
+/* 24 glyphs: menu body is BOOT_LOGO_NCHARS-2 after the "^ " cue. */
+#define RGBLAST_SMS_FW_VER_OSD "RGBlast-SMS Ver: " RGBLAST_SMS_FW_VER
+_Static_assert(sizeof(RGBLAST_SMS_FW_VER_OSD) - 1u <= (BOOT_LOGO_NCHARS - 2u),
+	"FW version OSD line exceeds menu glyph width");
 
 /* Shared with osd_menu.c (config clamps / live apply glue). */
 uint32_t clamp_intensity_pct(uint32_t v);

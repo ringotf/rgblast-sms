@@ -6,29 +6,18 @@
 
 #include "pico/stdlib.h"
 #include "pico/platform.h"
-#include "pico/flash.h"
-#include "hardware/flash.h"
 
 #include "ff.h"
 #include "pngle.h"
 #include "boot_logo.h"
-#include "hardware/sync.h"
+#include "petscii_font.h"
 
 /* Declarations only - do not pull in calloc/free remaps into this TU. */
 void boot_logo_png_scratch_begin(void *base, size_t bytes);
 void *boot_logo_png_calloc(size_t nmemb, size_t size);
 void boot_logo_png_free(void *ptr);
 
-typedef struct __attribute__((packed)) {
-	uint32_t magic;
-	uint16_t version;
-	uint16_t w;
-	uint16_t h;
-} flash_logo_hdr_t;
-
-#define FLASH_LOGO_HDR_SIZE   ((size_t)sizeof(flash_logo_hdr_t))
 #define BOOT_LOGO_MAX_PIX     ((size_t)BOOT_LOGO_PNG_MAX_W * (size_t)BOOT_LOGO_PNG_MAX_H)
-#define FLASH_LOGO_PAYLOAD_MAX (FLASH_LOGO_HDR_SIZE + BOOT_LOGO_MAX_PIX)
 
 /* "RGBlast SMS": cells 0-6, one gap, cells 8-10. OSD badges stay 26 cells wide. */
 #define BOOT_LOGO_SPLASH_CELLS 11
@@ -89,19 +78,20 @@ void *boot_logo_png_calloc(size_t nmemb, size_t size)
 {
 	if (nmemb == 0 || size == 0) return NULL;
 	if (size > (SIZE_MAX / nmemb)) {
-		printf("boot logo: bump calloc overflow\n");
+		printf("%s: bump calloc overflow\n", __func__);
 		fflush(stdout);
 		return NULL;
 	}
 	size_t need = nmemb * size;
 	if (!s_png_bump_cur || !s_png_bump_end) {
-		printf("boot logo: bump calloc fail need %u (no arena)\n", (unsigned)need);
+		printf("%s: bump calloc fail need %u (no arena)\n", __func__, (unsigned)need);
 		fflush(stdout);
 		return NULL;
 	}
 	uintptr_t cur = ((uintptr_t)s_png_bump_cur + 7u) & ~(uintptr_t)7u;
 	if (cur + need > (uintptr_t)s_png_bump_end) {
-		printf("boot logo: bump calloc fail need %u remain %u\n",
+		printf("%s: bump calloc fail need %u remain %u\n",
+			__func__,
 			(unsigned)need,
 			(unsigned)((uintptr_t)s_png_bump_end > cur
 				? (uintptr_t)s_png_bump_end - cur : 0u));
@@ -124,7 +114,7 @@ void boot_logo_png_free(void *ptr)
 static pngle_t *logo_pngle_acquire(void *scratch, size_t scratch_bytes, void **bump_base_out, size_t *bump_len_out)
 {
 	if (!scratch) {
-		printf("boot logo: scratch null\n");
+		printf("%s: scratch null\n", __func__);
 		fflush(stdout);
 		return NULL;
 	}
@@ -132,7 +122,8 @@ static pngle_t *logo_pngle_acquire(void *scratch, size_t scratch_bytes, void **b
 	uintptr_t aligned = (p + 7u) & ~(uintptr_t)7u;
 	size_t pad = (size_t)(aligned - p);
 	if (scratch_bytes < pad + (size_t)PNGLE_T_SIZE) {
-		printf("boot logo: scratch too small (need %u have %u)\n",
+		printf("%s: scratch too small (need %u have %u)\n",
+			__func__,
 			(unsigned)(pad + (size_t)PNGLE_T_SIZE), (unsigned)scratch_bytes);
 		fflush(stdout);
 		return NULL;
@@ -140,7 +131,8 @@ static pngle_t *logo_pngle_acquire(void *scratch, size_t scratch_bytes, void **b
 	pngle_t *pngle = (pngle_t *)aligned;
 	*bump_base_out = (void *)(aligned + (size_t)PNGLE_T_SIZE);
 	*bump_len_out = scratch_bytes - pad - (size_t)PNGLE_T_SIZE;
-	printf("boot logo: pngle_t @ scratch (+%u) size %u, bump %u\n",
+	printf("%s: pngle_t @ scratch (+%u) size %u, bump %u\n",
+		__func__,
 		(unsigned)pad, (unsigned)PNGLE_T_SIZE, (unsigned)*bump_len_out);
 	fflush(stdout);
 	memset(pngle, 0, (size_t)PNGLE_T_SIZE);
@@ -151,85 +143,6 @@ static pngle_t *logo_pngle_acquire(void *scratch, size_t scratch_bytes, void **b
 static void logo_pngle_release(pngle_t *pngle)
 {
 	if (pngle) pngle_reset(pngle);
-}
-
-/* --- flash program (flash_safe_execute, same pattern as flash_fat / config) --- */
-
-struct logo_erase_params {
-	uint32_t offset;
-	uint32_t len;
-};
-
-struct logo_program_params {
-	uint32_t offset;
-	const uint8_t *data;
-	uint32_t len;
-};
-
-static void __not_in_flash_func(logo_safe_erase_cb)(void *param)
-{
-	struct logo_erase_params *e = (struct logo_erase_params *)param;
-	flash_range_erase(e->offset, e->len);
-}
-
-static void __not_in_flash_func(logo_safe_program_cb)(void *param)
-{
-	struct logo_program_params *p = (struct logo_program_params *)param;
-	flash_range_program(p->offset, p->data, p->len);
-}
-
-static bool logo_flash_commit(uint8_t *payload, size_t payload_len)
-{
-	if (payload_len < FLASH_LOGO_HDR_SIZE || payload_len > FLASH_LOGO_SIZE) {
-		printf("boot logo: flash payload size reject %u (max %u)\n",
-			(unsigned)payload_len, (unsigned)FLASH_LOGO_SIZE);
-		fflush(stdout);
-		return false;
-	}
-
-	uint32_t prog_len = (uint32_t)((payload_len + FLASH_PAGE_SIZE - 1u) & ~(FLASH_PAGE_SIZE - 1u));
-	if (prog_len > FLASH_LOGO_SIZE) {
-		printf("boot logo: flash prog_len %u exceeds slot\n", (unsigned)prog_len);
-		fflush(stdout);
-		return false;
-	}
-	if (prog_len > payload_len) {
-		memset(payload + payload_len, 0xff, prog_len - payload_len);
-	}
-
-	const uint8_t *flash = (const uint8_t *)(XIP_BASE + FLASH_LOGO_OFFSET);
-	if (memcmp(flash, payload, payload_len) == 0) {
-		printf("boot logo: flash already matches (%u bytes), skip erase/program\n",
-			(unsigned)payload_len);
-		fflush(stdout);
-		return true;
-	}
-
-	uint32_t erase_len = (prog_len + FLASH_SECTOR_SIZE - 1u) & ~(FLASH_SECTOR_SIZE - 1u);
-	printf("boot logo: programming flash @ 0x%06X erase %u prog %u (payload %u)\n",
-		(unsigned)FLASH_LOGO_OFFSET, (unsigned)erase_len, (unsigned)prog_len,
-		(unsigned)payload_len);
-	fflush(stdout);
-
-	struct logo_erase_params e = { FLASH_LOGO_OFFSET, erase_len };
-	int rc = flash_safe_execute(logo_safe_erase_cb, &e, 2000);
-	if (rc != PICO_OK) {
-		printf("boot logo: flash erase failed rc=%d\n", rc);
-		fflush(stdout);
-		return false;
-	}
-
-	struct logo_program_params p = { FLASH_LOGO_OFFSET, payload, prog_len };
-	rc = flash_safe_execute(logo_safe_program_cb, &p, 2000);
-	if (rc != PICO_OK) {
-		printf("boot logo: flash program failed rc=%d\n", rc);
-		fflush(stdout);
-		return false;
-	}
-
-	printf("boot logo: flash programmed ok\n");
-	fflush(stdout);
-	return true;
 }
 
 static void logo_bind_splash(void)
@@ -253,153 +166,6 @@ static void logo_use_ram(uint16_t w, uint16_t h, const uint8_t *pix)
 static inline uint8_t rgb888_to_pix6(uint8_t r, uint8_t g, uint8_t b)
 {
 	return (uint8_t)(((r >> 6) << 4) | ((g >> 6) << 2) | (b >> 6));
-}
-
-static const uint8_t *petscii_glyph_rows(char c)
-{
-	/* Full A-Z / a-z / 0-9 plus OSD punctuation for boot + menu labels. */
-	static const uint8_t R[8] = { 0x7c, 0x66, 0x66, 0x7c, 0x6c, 0x66, 0x66, 0x00 };
-	static const uint8_t G[8] = { 0x3c, 0x66, 0x60, 0x6e, 0x66, 0x66, 0x3c, 0x00 };
-	static const uint8_t B[8] = { 0x7c, 0x66, 0x66, 0x7c, 0x66, 0x66, 0x7c, 0x00 };
-	static const uint8_t S[8] = { 0x3c, 0x66, 0x60, 0x3c, 0x06, 0x66, 0x3c, 0x00 };
-	static const uint8_t M[8] = { 0x63, 0x77, 0x7f, 0x6b, 0x63, 0x63, 0x63, 0x00 };
-	static const uint8_t O[8] = { 0x3c, 0x66, 0x66, 0x66, 0x66, 0x66, 0x3c, 0x00 };
-	static const uint8_t F[8] = { 0x7e, 0x60, 0x60, 0x7c, 0x60, 0x60, 0x60, 0x00 };
-	static const uint8_t L[8] = { 0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x7e, 0x00 };
-	static const uint8_t U[8] = { 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x3c, 0x00 };
-	static const uint8_t A[8] = { 0x18, 0x3c, 0x66, 0x66, 0x7e, 0x66, 0x66, 0x00 };
-	static const uint8_t C[8] = { 0x3c, 0x66, 0x60, 0x60, 0x60, 0x66, 0x3c, 0x00 };
-	static const uint8_t K[8] = { 0x66, 0x6c, 0x78, 0x70, 0x78, 0x6c, 0x66, 0x00 };
-	static const uint8_t E[8] = { 0x7e, 0x60, 0x60, 0x7c, 0x60, 0x60, 0x7e, 0x00 };
-	static const uint8_t Y[8] = { 0x66, 0x66, 0x66, 0x3c, 0x18, 0x18, 0x18, 0x00 };
-	static const uint8_t H[8] = { 0x66, 0x66, 0x66, 0x7e, 0x66, 0x66, 0x66, 0x00 };
-	static const uint8_t I[8] = { 0x3c, 0x18, 0x18, 0x18, 0x18, 0x18, 0x3c, 0x00 };
-	static const uint8_t J[8] = { 0x1e, 0x0c, 0x0c, 0x0c, 0x0c, 0x6c, 0x38, 0x00 };
-	static const uint8_t N[8] = { 0x66, 0x76, 0x7e, 0x6e, 0x66, 0x66, 0x66, 0x00 };
-	static const uint8_t P[8] = { 0x7c, 0x66, 0x66, 0x7c, 0x60, 0x60, 0x60, 0x00 };
-	static const uint8_t Q[8] = { 0x3c, 0x66, 0x66, 0x66, 0x6a, 0x3c, 0x06, 0x00 };
-	static const uint8_t T[8] = { 0x7e, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x00 };
-	static const uint8_t V[8] = { 0x66, 0x66, 0x66, 0x66, 0x66, 0x3c, 0x18, 0x00 };
-	static const uint8_t W[8] = { 0x63, 0x63, 0x63, 0x6b, 0x7f, 0x77, 0x63, 0x00 };
-	static const uint8_t X[8] = { 0x66, 0x66, 0x3c, 0x18, 0x3c, 0x66, 0x66, 0x00 };
-	static const uint8_t Z[8] = { 0x7e, 0x06, 0x0c, 0x18, 0x30, 0x60, 0x7e, 0x00 };
-	static const uint8_t D0[8] = { 0x3c, 0x66, 0x6e, 0x76, 0x66, 0x66, 0x3c, 0x00 };
-	static const uint8_t D1[8] = { 0x18, 0x38, 0x18, 0x18, 0x18, 0x18, 0x3c, 0x00 };
-	static const uint8_t D2[8] = { 0x3c, 0x66, 0x06, 0x0c, 0x18, 0x30, 0x7e, 0x00 };
-	static const uint8_t D3[8] = { 0x3c, 0x66, 0x06, 0x1c, 0x06, 0x66, 0x3c, 0x00 };
-	static const uint8_t D4[8] = { 0x0c, 0x1c, 0x3c, 0x6c, 0x7e, 0x0c, 0x0c, 0x00 };
-	static const uint8_t D5[8] = { 0x7e, 0x60, 0x7c, 0x06, 0x06, 0x66, 0x3c, 0x00 };
-	static const uint8_t D6[8] = { 0x1c, 0x30, 0x60, 0x7c, 0x66, 0x66, 0x3c, 0x00 };
-	static const uint8_t D7[8] = { 0x7e, 0x06, 0x0c, 0x18, 0x18, 0x18, 0x18, 0x00 };
-	static const uint8_t D8[8] = { 0x3c, 0x66, 0x66, 0x3c, 0x66, 0x66, 0x3c, 0x00 };
-	static const uint8_t D9[8] = { 0x3c, 0x66, 0x66, 0x3e, 0x06, 0x0c, 0x38, 0x00 };
-	static const uint8_t UD[8] = { 0x7c, 0x66, 0x66, 0x66, 0x66, 0x66, 0x7c, 0x00 };
-	static const uint8_t COLON[8] = { 0x00, 0x18, 0x18, 0x00, 0x18, 0x18, 0x00, 0x00 };
-	static const uint8_t LT[8] = { 0x0c, 0x18, 0x30, 0x60, 0x30, 0x18, 0x0c, 0x00 };
-	static const uint8_t GT[8] = { 0x30, 0x18, 0x0c, 0x06, 0x0c, 0x18, 0x30, 0x00 };
-	/* Combined up/down chevron: menu cue that Up/Down switch items. */
-	static const uint8_t UDARROW[8] = { 0x18, 0x3c, 0x7e, 0x00, 0x7e, 0x3c, 0x18, 0x00 };
-	static const uint8_t PCT[8] = { 0x62, 0x66, 0x0c, 0x18, 0x30, 0x66, 0x46, 0x00 };
-	static const uint8_t PLUS[8] = { 0x18, 0x18, 0x18, 0x7e, 0x18, 0x18, 0x18, 0x00 };
-	static const uint8_t MINUS[8] = { 0x00, 0x00, 0x00, 0x7e, 0x00, 0x00, 0x00, 0x00 };
-	static const uint8_t la[8] = { 0x00, 0x00, 0x3c, 0x06, 0x3e, 0x66, 0x3e, 0x00 };
-	static const uint8_t lb[8] = { 0x60, 0x60, 0x7c, 0x66, 0x66, 0x66, 0x7c, 0x00 };
-	static const uint8_t lc[8] = { 0x00, 0x00, 0x3c, 0x60, 0x60, 0x60, 0x3c, 0x00 };
-	static const uint8_t ld[8] = { 0x06, 0x06, 0x3e, 0x66, 0x66, 0x66, 0x3e, 0x00 };
-	static const uint8_t le[8] = { 0x00, 0x00, 0x3c, 0x66, 0x7e, 0x60, 0x3c, 0x00 };
-	static const uint8_t lf[8] = { 0x1c, 0x30, 0x30, 0x7c, 0x30, 0x30, 0x30, 0x00 };
-	static const uint8_t lg[8] = { 0x00, 0x00, 0x3e, 0x66, 0x66, 0x3e, 0x06, 0x3c };
-	static const uint8_t lh[8] = { 0x60, 0x60, 0x7c, 0x66, 0x66, 0x66, 0x66, 0x00 };
-	static const uint8_t li[8] = { 0x18, 0x00, 0x38, 0x18, 0x18, 0x18, 0x3c, 0x00 };
-	static const uint8_t lj[8] = { 0x0c, 0x00, 0x0c, 0x0c, 0x0c, 0x6c, 0x38, 0x00 };
-	static const uint8_t lk[8] = { 0x60, 0x60, 0x6c, 0x78, 0x78, 0x6c, 0x66, 0x00 };
-	static const uint8_t ll[8] = { 0x38, 0x18, 0x18, 0x18, 0x18, 0x18, 0x3c, 0x00 };
-	static const uint8_t lm[8] = { 0x00, 0x00, 0x66, 0x7f, 0x7f, 0x6b, 0x63, 0x00 };
-	static const uint8_t ln[8] = { 0x00, 0x00, 0x6c, 0x76, 0x66, 0x66, 0x66, 0x00 };
-	static const uint8_t lo[8] = { 0x00, 0x00, 0x3c, 0x66, 0x66, 0x66, 0x3c, 0x00 };
-	static const uint8_t lp[8] = { 0x00, 0x00, 0x7c, 0x66, 0x66, 0x7c, 0x60, 0x60 };
-	static const uint8_t lq[8] = { 0x00, 0x00, 0x3e, 0x66, 0x66, 0x3e, 0x06, 0x06 };
-	static const uint8_t lr[8] = { 0x00, 0x00, 0x6c, 0x76, 0x60, 0x60, 0x60, 0x00 };
-	static const uint8_t ls[8] = { 0x00, 0x00, 0x3c, 0x60, 0x3c, 0x06, 0x7c, 0x00 };
-	static const uint8_t lt[8] = { 0x18, 0x18, 0x7e, 0x18, 0x18, 0x18, 0x0e, 0x00 };
-	static const uint8_t lu[8] = { 0x00, 0x00, 0x66, 0x66, 0x66, 0x66, 0x3e, 0x00 };
-	static const uint8_t lv[8] = { 0x00, 0x00, 0x66, 0x66, 0x66, 0x3c, 0x18, 0x00 };
-	static const uint8_t lw[8] = { 0x00, 0x00, 0x63, 0x6b, 0x7f, 0x77, 0x63, 0x00 };
-	static const uint8_t lx[8] = { 0x00, 0x00, 0x66, 0x3c, 0x18, 0x3c, 0x66, 0x00 };
-	static const uint8_t ly[8] = { 0x00, 0x00, 0x66, 0x66, 0x66, 0x3e, 0x06, 0x3c };
-	static const uint8_t lz[8] = { 0x00, 0x00, 0x7e, 0x0c, 0x18, 0x30, 0x7e, 0x00 };
-	switch (c) {
-	case 'R': return R;
-	case 'G': return G;
-	case 'B': return B;
-	case 'S': return S;
-	case 'M': return M;
-	case 'O': return O;
-	case 'F': return F;
-	case 'L': return L;
-	case 'U': return U;
-	case 'A': return A;
-	case 'C': return C;
-	case 'K': return K;
-	case 'E': return E;
-	case 'Y': return Y;
-	case 'H': return H;
-	case 'I': return I;
-	case 'J': return J;
-	case 'N': return N;
-	case 'P': return P;
-	case 'Q': return Q;
-	case 'T': return T;
-	case 'V': return V;
-	case 'W': return W;
-	case 'X': return X;
-	case 'Z': return Z;
-	case '0': return D0;
-	case '1': return D1;
-	case '2': return D2;
-	case '3': return D3;
-	case '4': return D4;
-	case '5': return D5;
-	case '6': return D6;
-	case '7': return D7;
-	case '8': return D8;
-	case '9': return D9;
-	case 'D': return UD;
-	case ':': return COLON;
-	case '<': return LT;
-	case '>': return GT;
-	case '^': return UDARROW;
-	case '%': return PCT;
-	case '+': return PLUS;
-	case '-': return MINUS;
-	case 'a': return la;
-	case 'b': return lb;
-	case 'c': return lc;
-	case 'd': return ld;
-	case 'e': return le;
-	case 'f': return lf;
-	case 'g': return lg;
-	case 'h': return lh;
-	case 'i': return li;
-	case 'j': return lj;
-	case 'k': return lk;
-	case 'l': return ll;
-	case 'm': return lm;
-	case 'n': return ln;
-	case 'o': return lo;
-	case 'p': return lp;
-	case 'q': return lq;
-	case 'r': return lr;
-	case 's': return ls;
-	case 't': return lt;
-	case 'u': return lu;
-	case 'v': return lv;
-	case 'w': return lw;
-	case 'x': return lx;
-	case 'y': return ly;
-	case 'z': return lz;
-	default: return NULL;
-	}
 }
 
 static bool logo_outside_chamfer(int x, int y, int w, int h, int c)
@@ -507,12 +273,13 @@ static void logo_png_on_init(pngle_t *pngle, uint32_t w, uint32_t h)
 	logo_png_ctx_t *ctx = (logo_png_ctx_t *)pngle_get_user_data(pngle);
 	pngle_ihdr_t *ihdr = pngle_get_ihdr(pngle);
 	if (ihdr) {
-		printf("boot logo: pngle ihdr %lux%lu ct=%u bd=%u interlace=%u\n",
+		printf("%s: pngle ihdr %lux%lu ct=%u bd=%u interlace=%u\n",
+			__func__,
 			(unsigned long)ihdr->width, (unsigned long)ihdr->height,
 			(unsigned)ihdr->color_type, (unsigned)ihdr->depth, (unsigned)ihdr->interlace);
 		fflush(stdout);
 		if (ihdr->interlace != 0) {
-			printf("boot logo: interlaced reject\n");
+			printf("%s: interlaced reject\n", __func__);
 			fflush(stdout);
 			ctx->fatal = true;
 			return;
@@ -526,18 +293,20 @@ static void logo_png_on_init(pngle_t *pngle, uint32_t w, uint32_t h)
 	uint16_t dh = (h > BOOT_LOGO_PNG_MAX_H) ? BOOT_LOGO_PNG_MAX_H : (uint16_t)h;
 	size_t need = (size_t)dw * dh;
 	if (!ctx->pix || need > ctx->staging_cap) {
-		printf("boot logo: staging too small need %u have %u\n",
+		printf("%s: staging too small need %u have %u\n",
+			__func__,
 			(unsigned)need, (unsigned)ctx->staging_cap);
 		fflush(stdout);
 		ctx->fatal = true;
 		return;
 	}
-	printf("boot logo: pix staging %u (end of IMAGE_DATA scratch)\n", (unsigned)need);
+	printf("%s: pix staging %u (end of IMAGE_DATA scratch)\n", __func__, (unsigned)need);
 	fflush(stdout);
 	memset(ctx->pix, BOOT_LOGO_TRANSPARENT, need);
 	ctx->dw = dw;
 	ctx->dh = dh;
-	printf("boot logo: dest %ux%u (png %lux%lu)\n",
+	printf("%s: dest %ux%u (png %lux%lu)\n",
+		__func__,
 		(unsigned)dw, (unsigned)dh, (unsigned long)w, (unsigned long)h);
 	fflush(stdout);
 }
@@ -582,18 +351,18 @@ bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes)
 		}
 	}
 	if (fr != FR_OK) {
-		printf("boot logo: open failed fr=%d\n", (int)fr);
+		printf("%s: open failed fr=%d\n", __func__, (int)fr);
 		return false;
 	}
-	printf("boot logo: opened %s\n", opened);
+	printf("%s: opened %s\n", __func__, opened);
 	fflush(stdout);
 
 	FSIZE_t sz = f_size(&fil);
-	printf("boot logo: size %lu\n", (unsigned long)sz);
+	printf("%s: size %lu\n", __func__, (unsigned long)sz);
 	fflush(stdout);
 	if (sz < 33 || sz > 128u * 1024u) {
 		f_close(&fil);
-		printf("boot logo: size reject\n");
+		printf("%s: size reject\n", __func__);
 		return false;
 	}
 
@@ -722,31 +491,6 @@ bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes)
 	fflush(stdout);
 	logo_pngle_release(pngle);
 
-	/* Build flash payload at start of scratch (pngle region free; staging untouched). */
-	size_t pix_n = (size_t)ctx.dw * (size_t)ctx.dh;
-	size_t payload_len = FLASH_LOGO_HDR_SIZE + pix_n;
-	uint32_t prog_len = (uint32_t)((payload_len + FLASH_PAGE_SIZE - 1u) & ~(FLASH_PAGE_SIZE - 1u));
-	if ((size_t)prog_len > pngle_region || payload_len > FLASH_LOGO_SIZE) {
-		printf("boot logo: payload layout fail payload=%u prog=%u region=%u\n",
-			(unsigned)payload_len, (unsigned)prog_len, (unsigned)pngle_region);
-		fflush(stdout);
-		return false;
-	}
-
-	uint8_t *payload = scratch_u8;
-	flash_logo_hdr_t *fh = (flash_logo_hdr_t *)payload;
-	fh->magic = FLASH_LOGO_MAGIC;
-	fh->version = (uint16_t)FLASH_LOGO_VERSION;
-	fh->w = ctx.dw;
-	fh->h = ctx.dh;
-	memcpy(payload + FLASH_LOGO_HDR_SIZE, staging, pix_n);
-
-	if (!logo_flash_commit(payload, payload_len)) {
-		printf("boot logo: flash commit failed - PETSCII badge\n");
-		fflush(stdout);
-		return false;
-	}
-
 	logo_use_ram(ctx.dw, ctx.dh, staging);
 	printf("boot logo: pix ready %ux%u in RAM\n",
 		(unsigned)ctx.dw, (unsigned)ctx.dh);
@@ -756,14 +500,19 @@ bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes)
 
 
 static void status_osd_ensure_menu_plate(void);
+static uint32_t boot_logo_hold_us;
 
-void boot_logo_init(bool enable)
+void boot_logo_init(uint32_t seconds)
 {
 	if (!boot_logo_custom) {
 		logo_draw_procedural();
 	}
 	boot_logo_deadline_us = 0;
-	boot_logo_active = enable;
+	if (seconds > BOOT_LOGO_SEC_MAX) {
+		seconds = BOOT_LOGO_SEC_MAX;
+	}
+	boot_logo_hold_us = seconds * 1000000u;
+	boot_logo_active = (seconds != 0u);
 	/* Blue plate painted into menu_badge before DVI. Open only rewrites glyphs. */
 	status_osd_ensure_menu_plate();
 }
@@ -772,7 +521,7 @@ void __not_in_flash_func(boot_logo_composite_scanline)(uint8_t *dst, uint16_t vi
 {
 	if (!boot_logo_active) return;
 	if (boot_logo_deadline_us == 0) {
-		boot_logo_deadline_us = time_us_32() + (uint32_t)BOOT_LOGO_MS * 1000u;
+		boot_logo_deadline_us = time_us_32() + boot_logo_hold_us;
 	} else if ((int32_t)(time_us_32() - boot_logo_deadline_us) >= 0) {
 		boot_logo_active = false;
 		return;

@@ -620,7 +620,7 @@ void core1_main()
 		fflush(stdout);
 	}
 
-	dvi0.vertical_repeat = 1; /* bright RGB332/8bpp + dim LUT16/RGB555 dual-core */
+	dvi0.vertical_repeat = 1; /* bright RGB332/8bpp + dim LUT16/RGB565 dual-core */
 	dvi_set_scanline_intensity((uint)current_config.intensity);
 	dvi_set_scanline(&dvi0, current_config.scanlines);
 
@@ -638,7 +638,7 @@ void core1_main()
 		fflush(stdout);
 
 		fill_framebuffer_with_test_pattern();
-		boot_logo_init(current_config.boot_logo_enable != 0u);
+		boot_logo_init(current_config.boot_logo_sec);
 		printf("core1_main: prefill+dvi_start\n");
 		fflush(stdout);
 		dvi_sms_prefill(&dvi0, IMAGE_DATA, 3);
@@ -1114,6 +1114,7 @@ Config current_config;
 #define CONFIG_TXT_MAX  1536
 
 static bool config_intensity_from_file;
+static bool config_saw_boot_logo_sec;
 
 uint32_t clamp_intensity_pct(uint32_t v)
 {
@@ -1146,9 +1147,26 @@ uint32_t clamp_sync_level_pct(uint32_t v)
 	return (v / 5u) * 5u;
 }
 
-static uint32_t clamp_boot_logo_enable(uint32_t v)
+static uint32_t clamp_boot_logo_sec(uint32_t v)
 {
-	return v ? 1u : 0u;
+	if (v > BOOT_LOGO_SEC_MAX) {
+		return BOOT_LOGO_SEC_MAX;
+	}
+	return v;
+}
+
+/* Legacy boot_logo / boot_logo_enable: on|1 -> default seconds, off|0 -> 0.
+ * A numeric value outside 0/1 is treated as seconds (hand-edited old key). */
+static bool config_legacy_boot_logo_is_off(const char *val)
+{
+	return strcmp(val, "0") == 0 || strcmp(val, "off") == 0
+		|| strcmp(val, "Off") == 0 || strcmp(val, "OFF") == 0;
+}
+
+static bool config_legacy_boot_logo_is_on(const char *val)
+{
+	return strcmp(val, "1") == 0 || strcmp(val, "on") == 0
+		|| strcmp(val, "On") == 0 || strcmp(val, "ON") == 0;
 }
 
 /* Base FLASH_ADC_STEP_MV (200) + config offset; keep a sane positive step. */
@@ -1170,22 +1188,6 @@ static int32_t black_ref_effective_lift_mv(void)
 	return (int32_t)BLACK_REF_LIFT_MV_LEGACY + current_config.black_ref_lift_mv;
 }
 
-static void config_migrate_grey_mode(void)
-{
-	/* Legacy mode 4=Grey: Solid + intensity 70 (flat ~0x0555). No invert. */
-	if (current_config.scanlines == 4u) {
-		current_config.scanlines = 3u;
-		if (!config_intensity_from_file) {
-			current_config.intensity = 70u;
-		}
-	}
-	/* Blend (7) is still implemented, but it misses lines around the boot logo.
-	 * Keep a saved 7 on RGB15 Luma instead of offering it in the menu. */
-	if (current_config.scanlines == 7u) {
-		current_config.scanlines = 6u;
-	}
-}
-
 void config_apply_defaults(void)
 {
 	memset(&current_config, 0, sizeof(Config));
@@ -1202,22 +1204,23 @@ void config_apply_defaults(void)
 	current_config.flash_adc_step_mv = 0;
 	current_config.black_ref_lift_mv = 0;
 	current_config.sync_level_pct = 30u;
-	current_config.boot_logo_enable = 1u;
+	current_config.boot_logo_sec = BOOT_LOGO_SEC_DEFAULT;
 	config_intensity_from_file = false;
+	config_saw_boot_logo_sec = false;
 }
 
 static void config_clamp_values(void)
 {
-	config_migrate_grey_mode();
-	if (current_config.scanlines > 7u) {
-		current_config.scanlines = 0u;
+	/* Menu modes only: 0 Off .. 3 RGB565 Luma. Blend(4) and anything else -> Off. */
+	if (current_config.scanlines > (uint32_t)SCANLINE_MENU_MODE_MAX) {
+		current_config.scanlines = (uint32_t)SCANLINE_OFF;
 	}
 	current_config.ntsc_pal_toggle = current_config.ntsc_pal_toggle ? 1u : 0u;
 	current_config.intensity = clamp_intensity_pct(current_config.intensity);
 	current_config.flash_adc_step_mv = clamp_mv_adj(current_config.flash_adc_step_mv);
 	current_config.black_ref_lift_mv = clamp_mv_adj(current_config.black_ref_lift_mv);
 	current_config.sync_level_pct = clamp_sync_level_pct(current_config.sync_level_pct);
-	current_config.boot_logo_enable = clamp_boot_logo_enable(current_config.boot_logo_enable);
+	current_config.boot_logo_sec = clamp_boot_logo_sec(current_config.boot_logo_sec);
 }
 
 /* Trim in place; returns pointer into buf. */
@@ -1278,8 +1281,23 @@ static void config_apply_key(const char *key, const char *val)
 		current_config.sync_level_pct = clamp_sync_level_pct((uint32_t)strtoul(val, NULL, 10));
 		return;
 	}
+	if (strcmp(key, "boot_logo_sec") == 0) {
+		current_config.boot_logo_sec = clamp_boot_logo_sec((uint32_t)strtoul(val, NULL, 10));
+		config_saw_boot_logo_sec = true;
+		return;
+	}
+	/* Old on/off key. Ignored once boot_logo_sec has been seen (new key wins). */
 	if (strcmp(key, "boot_logo") == 0 || strcmp(key, "boot_logo_enable") == 0) {
-		current_config.boot_logo_enable = clamp_boot_logo_enable((uint32_t)strtoul(val, NULL, 10));
+		if (config_saw_boot_logo_sec) {
+			return;
+		}
+		if (config_legacy_boot_logo_is_off(val)) {
+			current_config.boot_logo_sec = 0u;
+		} else if (config_legacy_boot_logo_is_on(val)) {
+			current_config.boot_logo_sec = BOOT_LOGO_SEC_DEFAULT;
+		} else {
+			current_config.boot_logo_sec = clamp_boot_logo_sec((uint32_t)strtoul(val, NULL, 10));
+		}
 		return;
 	}
 	/* Unknown keys ignored. */
@@ -1351,8 +1369,8 @@ static bool config_write_file(void)
 	int n = snprintf(out, sizeof(out),
 		"# RGBlast SMS settings\n"
 		"# Edit on the USB drive.\n"
-		"# scanlines: 0=Off 1=RGB6 Dim 2=RGB6 Luma 3=Solid 5=RGB15 Dim 6=RGB15 Luma\n"
-		"# (legacy 4=Grey -> Solid + intensity 70; 7=Blend -> RGB15 Luma)\n"
+		"# scanlines: 0=Off 1=Solid 2=RGB565 Dim 3=RGB565 Luma\n"
+		"# (Blend=4 encode-only, not in menu; values >3 clamped to Off)\n"
 		"scanlines=%lu\n"
 		"# intensity: effect strength 0..100 step 10 (100=darkest, 0=no effect; Solid: black..white)\n"
 		"intensity=%lu\n"
@@ -1364,15 +1382,16 @@ static bool config_write_file(void)
 		"black_ref_lift_mv=%ld\n"
 		"# sync_level_pct: CSYNC comparator PWM position lo->hi band; 0..100 step 5 (default 30)\n"
 		"sync_level_pct=%u\n"
-		"# boot_logo: 1=show splash on HDMI connect, 0=skip (default 1)\n"
-		"boot_logo=%u\n",
+		"# boot_logo_sec: splash seconds on HDMI connect; 0=off, 1..30 step 1 (default 5)\n"
+		"# legacy boot_logo / boot_logo_enable: on|1 -> 5s, off|0 -> 0\n"
+		"boot_logo_sec=%u\n",
 		(unsigned long)current_config.scanlines,
 		(unsigned long)current_config.intensity,
 		current_config.ntsc_pal_toggle ? 60u : 50u,
 		(long)current_config.flash_adc_step_mv,
 		(long)current_config.black_ref_lift_mv,
 		(unsigned)current_config.sync_level_pct,
-		(unsigned)current_config.boot_logo_enable);
+		(unsigned)current_config.boot_logo_sec);
 	if (n <= 0 || (size_t)n >= sizeof(out)) {
 		f_close(&fil);
 		printf("save_config: format failed\n");
@@ -1649,6 +1668,21 @@ typedef struct {
     bool b2;
     bool pause;
 } pad_btn_t;
+
+/* Pad SR state + edge latches: file-static so the hot pad step and main_loop share them. */
+static uint32_t pad_next_us = 0;
+static pad_sr_state_t pad_st = PAD_SR_LATCH;
+static uint8_t pad_shift_i = 0;
+static uint8_t pad_bits = 0;
+static pad_btn_t pad_current = {0};
+static pad_btn_t pad_previous = {0};
+static bool pause_pressed = false;
+static bool b1_pressed = false;
+static bool b2_pressed = false;
+static bool left_pressed = false;
+static bool right_pressed = false;
+static bool up_pressed = false;
+static bool down_pressed = false;
 
  const uint LED_PIN = 17; //PICO_DEFAULT_LED_PIN;
 
@@ -2340,6 +2374,105 @@ static void core0_persist_config_if_due(uint32_t now)
 }
 
 
+/* One 74HC165 / Pause poll step (~frame-rate gated). Hot path: keep inlined. */
+static __force_inline void pad_poll_step(uint32_t now)
+{
+	if ((int32_t)(now - pad_next_us) < 0) {
+		return;
+	}
+	pad_next_us = now + PAD_POLL_INTERVAL_US;
+
+	switch (pad_st) {
+	case PAD_SR_LATCH:
+		/* L/R only sets a pending value; render it at vblank so the
+		 * PWM update never shares an active-video tick with OSD work. */
+		gpio_put(PAD_CP_PIN, 0);
+		gpio_put(PAD_PL_PIN, 0); /* parallel load */
+		gpio_put(PAD_PL_PIN, 1);
+		pad_bits = 0;
+		pad_shift_i = 0;
+		pad_st = PAD_SR_SHIFT;
+		break;
+
+	case PAD_SR_SHIFT:
+		/* Sample QH, then rising edge on CP. */
+		if (gpio_get(PAD_QH_PIN)) {
+			pad_bits |= (uint8_t)(1u << pad_shift_i);
+		}
+		gpio_put(PAD_CP_PIN, 1);
+		gpio_put(PAD_CP_PIN, 0);
+		pad_shift_i++;
+		if (pad_shift_i >= 8) {
+			pad_st = PAD_SR_PROCESS;
+		}
+		break;
+
+	case PAD_SR_PROCESS:
+		/* SN74HC165 is active-low: a zero in each mapped bit means pressed.
+		 * Read only this tick -  defer edge/menu side effects to PAD_SR_APPLY so
+		 * LUT/OSD work does not share a core0 iteration with this SR decode
+		 * (and the preceding dvi_poll_dim_encode) when cycling scanlines. */
+		pad_current.up    = !(pad_bits & (1u << 6)); // bit 6: Up
+		pad_current.down  = !(pad_bits & (1u << 5)); // bit 5: Down
+		pad_current.left  = !(pad_bits & (1u << 4)); // bit 4: Left
+		pad_current.right = !(pad_bits & (1u << 3)); // bit 3: Right
+		pad_current.b1    = !(pad_bits & (1u << 2)); // bit 2: Button 1
+		pad_current.b2    = !(pad_bits & (1u << 1)); // bit 1: Button 2
+		pad_current.pause = !gpio_get(PAUSE_PIN);
+		pad_st = PAD_SR_APPLY;
+
+		pause_pressed = pad_current.pause && !pad_previous.pause;
+		b1_pressed = pad_current.b1 && !pad_previous.b1;
+		b2_pressed = pad_current.b2 && !pad_previous.b2;
+		left_pressed = pad_current.left && !pad_previous.left;
+		right_pressed = pad_current.right && !pad_previous.right;
+		up_pressed = pad_current.up && !pad_previous.up;
+		down_pressed = pad_current.down && !pad_previous.down;
+
+		break;
+
+	case PAD_SR_APPLY:
+		/* Interpret edges from previous vs current; live L/R preview + close/save. */
+		{
+			osd_menu_pad_t mpad = {
+				.up = pad_current.up,
+				.down = pad_current.down,
+				.left = pad_current.left,
+				.right = pad_current.right,
+				.b1 = pad_current.b1,
+				.b2 = pad_current.b2,
+				.pause = pad_current.pause,
+			};
+			osd_menu_pad_apply(&mpad,
+				pause_pressed, b1_pressed, b2_pressed,
+				left_pressed, right_pressed,
+				up_pressed, down_pressed);
+		}
+
+		pad_previous = pad_current;
+		pad_st = PAD_SR_LATCH;
+		break;
+	}
+}
+
+static void main_loop(void)
+{
+	while (1) {
+		uint32_t now = time_us_32();
+		core0_service_led(now);
+		/* Keep encoding while core1 may still be in scanbuf (incl. during exit). */
+		dvi_poll_dim_encode(IMAGE_DATA);
+		{
+			bool in_active = (dvi0.timing_state.v_state == DVI_STATE_ACTIVE);
+			osd_menu_frame_tick(in_active);
+		}
+		osd_menu_ur_mask_service(now);
+		/* No automatic status/scanline OSD when boot logo expires. */
+		pad_poll_step(now);
+		core0_persist_config_if_due(now);
+	}
+}
+
 int main(void)
 {
 	gpio_init(LED_PIN);
@@ -2531,9 +2664,9 @@ int main(void)
 
 	sleep_ms(10);
 
-	// Decode logo.png from FatFS (RO) every boot; stage in IMAGE_DATA scratch,
-	// program the firmware-reserve logo slot, and keep the pixels in RAM.
-	// Must run before DMA/PIO so capture does not write IMAGE_DATA during decode.
+	// Decode logo.png from FatFS (RO) every boot into IMAGE_DATA scratch,
+	// then copy the pixels into RAM. Must run before DMA/PIO so capture
+	// does not write IMAGE_DATA during decode.
 	printf("boot logo: mounting FatFS...\n");
 	fflush(stdout);
 	if (flash_fat_mount(false)) {
@@ -2548,7 +2681,7 @@ int main(void)
 	} else {
 		printf("boot logo: FatFS mount failed - PETSCII badge\n");
 	}
-printf("dvi settings: menu Pause+B1+B2; Up/Down item, Left/Right live value, B1/B2/Pause close+save if dirty\n");
+
 	printf("dvi scanlines: %s intensity=%lu%%\n", scanline_mode_name(current_config.scanlines), (unsigned long)current_config.intensity);
 	fflush(stdout);
 
@@ -2595,108 +2728,7 @@ printf("dvi settings: menu Pause+B1+B2; Up/Down item, Left/Right live value, B1/
 	frameReady = true;
 	gpio_put(LED_PIN, frameReady);
 
-	static uint32_t pad_next_us = 0;
-	static pad_sr_state_t pad_st = PAD_SR_LATCH;
-	static uint8_t pad_shift_i = 0;
-	static uint8_t pad_bits = 0;
-	static pad_btn_t pad_current = {0};
-	static pad_btn_t pad_previous = {0};
-	bool pause_pressed = false;
-	bool b1_pressed = false;
-	bool b2_pressed = false;
-	bool left_pressed = false;
-	bool right_pressed = false;
-	bool up_pressed = false;
-	bool down_pressed = false;
-	
-	while (1) {
-		uint32_t now = time_us_32();
-		core0_service_led(now);
-		/* Keep encoding while core1 may still be in scanbuf (incl. during exit). */
-		dvi_poll_dim_encode(IMAGE_DATA);
-		{
-			bool in_active = (dvi0.timing_state.v_state == DVI_STATE_ACTIVE);
-			osd_menu_frame_tick(in_active);
-		}
-		osd_menu_ur_mask_service(now);
-		/* No automatic status/scanline OSD when boot logo expires. */
-		if ((int32_t)(now - pad_next_us) >= 0) {
-			pad_next_us = now + PAD_POLL_INTERVAL_US;
-
-			switch (pad_st) {
-			case PAD_SR_LATCH:
-				/* L/R only sets a pending value; render it at vblank so the
-				 * PWM update never shares an active-video tick with OSD work. */
-				gpio_put(PAD_CP_PIN, 0);
-				gpio_put(PAD_PL_PIN, 0); /* parallel load */
-				gpio_put(PAD_PL_PIN, 1);
-				pad_bits = 0;
-				pad_shift_i = 0;
-				pad_st = PAD_SR_SHIFT;
-				break;
-
-			case PAD_SR_SHIFT:
-				/* Sample QH, then rising edge on CP. */
-				if (gpio_get(PAD_QH_PIN)) {
-					pad_bits |= (uint8_t)(1u << pad_shift_i);
-				}
-				gpio_put(PAD_CP_PIN, 1);
-				gpio_put(PAD_CP_PIN, 0);
-				pad_shift_i++;
-				if (pad_shift_i >= 8) {
-					pad_st = PAD_SR_PROCESS;
-				}
-				break;
-
-			case PAD_SR_PROCESS:
-				/* SN74HC165 is active-low: a zero in each mapped bit means pressed.
-				 * Read only this tick -  defer edge/menu side effects to PAD_SR_APPLY so
-				 * LUT/OSD work does not share a core0 iteration with this SR decode
-				 * (and the preceding dvi_poll_dim_encode) when cycling scanlines. */
-				pad_current.up    = !(pad_bits & (1u << 6)); // bit 6: Up
-				pad_current.down  = !(pad_bits & (1u << 5)); // bit 5: Down
-				pad_current.left  = !(pad_bits & (1u << 4)); // bit 4: Left
-				pad_current.right = !(pad_bits & (1u << 3)); // bit 3: Right
-				pad_current.b1    = !(pad_bits & (1u << 2)); // bit 2: Button 1
-				pad_current.b2    = !(pad_bits & (1u << 1)); // bit 1: Button 2
-				pad_current.pause = !gpio_get(PAUSE_PIN);
-				pad_st = PAD_SR_APPLY;
-				
-				pause_pressed = pad_current.pause && !pad_previous.pause;
-				b1_pressed = pad_current.b1 && !pad_previous.b1;
-				b2_pressed = pad_current.b2 && !pad_previous.b2;
-				left_pressed = pad_current.left && !pad_previous.left;
-				right_pressed = pad_current.right && !pad_previous.right;
-				up_pressed = pad_current.up && !pad_previous.up;
-				down_pressed = pad_current.down && !pad_previous.down;
-
-				break;
-
-			case PAD_SR_APPLY:
-				/* Interpret edges from previous vs current; live L/R preview + close/save. */
-				{
-					osd_menu_pad_t mpad = {
-						.up = pad_current.up,
-						.down = pad_current.down,
-						.left = pad_current.left,
-						.right = pad_current.right,
-						.b1 = pad_current.b1,
-						.b2 = pad_current.b2,
-						.pause = pad_current.pause,
-					};
-					osd_menu_pad_apply(&mpad,
-						pause_pressed, b1_pressed, b2_pressed,
-						left_pressed, right_pressed,
-						up_pressed, down_pressed);
-				}
-
-				pad_previous = pad_current;
-				pad_st = PAD_SR_LATCH;
-				break;
-			}
-		}
-		core0_persist_config_if_due(now);
-	}
+	main_loop();
 
     return 0;
 }
