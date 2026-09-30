@@ -14,7 +14,7 @@
 /* aligned(8): RGB332 expand uses an 8-pixel loop only when the source is 8-aligned. */
 static uint8_t empty_scanline[320] __attribute__((aligned(8)));
 /* Line scratch only (full 16-bit FB overflows RAM). Dim modes 1-7 use
- * encode_line16 on core0. Bright uses RGB222->RGB332 LUT then 8bpp encode.
+ * encode_line16 (RGB555) on core0. Bright uses RGB222->RGB332 LUT then 8bpp encode.
  */
 static uint16_t encode_line16[320] __attribute__((aligned(4)));
 /* Bright: RGB222 -> RGB332 scratch (keeps FB as RGB222). Dim Off reuses encode_line16
@@ -22,18 +22,19 @@ static uint16_t encode_line16[320] __attribute__((aligned(4)));
 static uint8_t encode_line8[320] __attribute__((aligned(8)));
 /* RGB222 index -> RGB332 byte for bright 8bpp encode (spare low bits of R/G for grades). */
 static uint8_t bright_rgb332_lut[64];
-/* All normal modes: RGB222 index -> uint16 RGB444 (DVI_12BPP_* packing). */
-static uint16_t scanline_lut16_off[64]; /* shifted RGB332->RGB444 fallback */
+/* All 16bpp dim LUT modes: RGB222 index -> uint16 RGB555 (bit15 unused; R[14:10] G[9:5] B[4:0]).
+ * Modes 1/2 scale in RGB222 then expand; modes 5/6 scale in 5-bit. Same pack/encode path. */
+static uint16_t scanline_lut16_off[64]; /* full-bright RGB555 fallback */
 /* Single intensity-dependent dim LUT (modes 1/2/5/6). Content rebuilt for active mode. */
 static uint16_t scanline_lut_dim[64];
 static uint scanline_lut_dim_mode = 1u; /* which mode scanline_lut_dim currently holds */
-/* Mode 7: lut[cur][next] RGB444. Row stride is 128 bytes, so the fill is
+/* Mode 7: lut[cur][next] RGB555. Row stride is 128 bytes, so the fill is
  * scale-and-add rather than pack-with-OR. 64*64 uint16 = 8 KiB.
- * Intensity lerps expanded RGB444 from the current pixel (0)
+ * Intensity lerps expanded RGB555 from the current pixel (0)
  * to a 50/50 mix with the next line (100). */
 static uint16_t scanline_blend_lut[64][64];
-/* Mode 3 (Solid): flat RGB444; intensity=effect (100% black .. 0% white). Mode 4 legacy grey maps here. */
-static uint16_t rgb444_scanline_flat;
+/* Mode 3 (Solid): flat RGB555; intensity=effect (100% black .. 0% white). Mode 4 legacy grey maps here. */
+static uint16_t rgb555_scanline_flat;
 static uint scanline_intensity_pct = 50u; /* 0..100 in 10% steps; default matches old hard 50% */
 static struct dvi_inst *dim_job_inst;
 static uint32_t *dim_tmdsbuf;
@@ -75,15 +76,28 @@ static void __dvi_func(dvi_encode_rgb332_lut_into)(const uint8_t *pix, uint32_t 
 	tmds_encode_data_channel_8bpp(scanbuf, tmdsbuf + 2 * words_per_channel, pixwidth / 2u, DVI_8BPP_RED_MSB,   DVI_8BPP_RED_LSB  );
 }
 
+/* RGB555 in uint16 (all 16bpp dim LUT modes): bit15 unused, R[14:10] G[9:5] B[4:0]. */
+#define SMS_RGB555_RED_MSB   14
+#define SMS_RGB555_RED_LSB   10
+#define SMS_RGB555_GREEN_MSB  9
+#define SMS_RGB555_GREEN_LSB  5
+#define SMS_RGB555_BLUE_MSB   4
+#define SMS_RGB555_BLUE_LSB   0
+
+static inline uint16_t pack_rgb555(uint r5, uint g5, uint b5)
+{
+	return (uint16_t)(((r5 & 31u) << 10) | ((g5 & 31u) << 5) | (b5 & 31u));
+}
+
 static void __dvi_func(dvi_tmds_encode_line16)(uint32_t *tmdsbuf, uint pixwidth, const uint16_t *line16)
 {
-	/* line16 already filled with RGB444; always 12bpp TMDS. */
+	/* line16 RGB555; shared 15-bit TMDS for all 16bpp dim LUT modes. */
 	uint words_per_channel = pixwidth / DVI_SYMBOLS_PER_WORD;
 	uint n_pix = pixwidth / 2u;
 	const uint32_t *pixbuf = (const uint32_t *)line16;
-	tmds_encode_data_channel_16bpp(pixbuf, tmdsbuf + 0 * words_per_channel, n_pix, DVI_12BPP_BLUE_MSB,  DVI_12BPP_BLUE_LSB );
-	tmds_encode_data_channel_16bpp(pixbuf, tmdsbuf + 1 * words_per_channel, n_pix, DVI_12BPP_GREEN_MSB, DVI_12BPP_GREEN_LSB);
-	tmds_encode_data_channel_16bpp(pixbuf, tmdsbuf + 2 * words_per_channel, n_pix, DVI_12BPP_RED_MSB,   DVI_12BPP_RED_LSB  );
+	tmds_encode_data_channel_16bpp(pixbuf, tmdsbuf + 0 * words_per_channel, n_pix, SMS_RGB555_BLUE_MSB,  SMS_RGB555_BLUE_LSB );
+	tmds_encode_data_channel_16bpp(pixbuf, tmdsbuf + 1 * words_per_channel, n_pix, SMS_RGB555_GREEN_MSB, SMS_RGB555_GREEN_LSB);
+	tmds_encode_data_channel_16bpp(pixbuf, tmdsbuf + 2 * words_per_channel, n_pix, SMS_RGB555_RED_MSB,   SMS_RGB555_RED_LSB  );
 }
 
 static inline void fill_line16_from_lut(uint16_t *dst, const uint8_t *pix, const uint16_t *lut, uint n)
@@ -93,10 +107,10 @@ static inline void fill_line16_from_lut(uint16_t *dst, const uint8_t *pix, const
 	}
 }
 
-static inline void fill_line16_const(uint16_t *dst, uint16_t rgb444, uint n)
+static inline void fill_line16_const(uint16_t *dst, uint16_t rgb555, uint n)
 {
 	for (uint i = 0; i < n; i++) {
-		dst[i] = rgb444;
+		dst[i] = rgb555;
 	}
 }
 
@@ -111,7 +125,7 @@ static inline void fill_line16_blend(
 	} while (pix != end);
 }
 
-/* Solid flat only: intensity 100% -> 0x0000, 70% -> ~0x0555 (old Grey), 0% -> 0x0FFF. */
+/* Solid flat only: intensity 100% -> black, 70% -> mid grey (~old Grey), 0% -> white. */
 static void scanline_update_flat(void)
 {
 	uint pct = scanline_intensity_pct;
@@ -119,30 +133,29 @@ static void scanline_update_flat(void)
 		pct = 100u;
 	}
 	uint level = 100u - pct;
-	uint flat = (15u * level + 50u) / 100u;
-	if (flat > 15u) {
-		flat = 15u;
+	uint flat = (31u * level + 50u) / 100u;
+	if (flat > 31u) {
+		flat = 31u;
 	}
-	rgb444_scanline_flat = (uint16_t)((flat << 8) | (flat << 4) | flat);
+	rgb555_scanline_flat = pack_rgb555(flat, flat, flat);
 }
 
 /* Same expand2to3 as bright_rgb332_lut: R/G {0,2,4,7}, B raw 2-bit.
- * RGB444 base = zero-pad LSBs so 12bpp TMDS indices match DVI_8BPP Off:
- *   R4 = map[r]<<1, G4 = map[g]<<1, B4 = b<<2  (not x5 = 0/5/10/15).
+ * RGB555 base matches modes 5/6: R5/G5 = map<<2 (0,8,16,28), B5 = b<<3 (0,8,16,24).
  */
 static const uint8_t rgb332_expand2to3[4] = { 0u, 2u, 4u, 7u };
 
-static inline uint16_t rgb444_from_rgb332_shift(uint r2, uint g2, uint b2)
+static inline uint16_t rgb555_from_rgb222(uint r2, uint g2, uint b2)
 {
-	uint r4 = (uint)rgb332_expand2to3[r2 & 3u] << 1; /* 0,4,8,14 */
-	uint g4 = (uint)rgb332_expand2to3[g2 & 3u] << 1;
-	uint b4 = (b2 & 3u) << 2;                         /* 0,4,8,12 */
-	return (uint16_t)((r4 << 8) | (g4 << 4) | b4);
+	uint r5 = (uint)rgb332_expand2to3[r2 & 3u] << 2; /* 0,8,16,28 */
+	uint g5 = (uint)rgb332_expand2to3[g2 & 3u] << 2;
+	uint b5 = (b2 & 3u) << 3;                         /* 0,8,16,24 */
+	return pack_rgb555(r5, g5, b5);
 }
 
 /* 16 channel pairs, then 4096 stores. The /200 stays in the 4x4 table so a
  * vblank rebuild does not run thousands of divides.
- * Channel = (cur * (200 - pct) + next * pct) / 200 in expanded RGB444.
+ * Channel = (cur * (200 - pct) + next * pct) / 200 in expanded RGB555.
  * Intensity 0 is the current pixel; 100 is 50/50 with the next line. */
 static void scanline_rebuild_blend_lut(void)
 {
@@ -155,11 +168,11 @@ static void scanline_rebuild_blend_lut(void)
 	uint8_t bln[4][4];
 
 	for (uint ca = 0; ca < 4u; ca++) {
-		uint full_a_rg = (uint)rgb332_expand2to3[ca] << 1u;
-		uint full_a_b = ca << 2u;
+		uint full_a_rg = (uint)rgb332_expand2to3[ca] << 2u; /* 0,8,16,28 */
+		uint full_a_b = ca << 3u;                            /* 0,8,16,24 */
 		for (uint cb = 0; cb < 4u; cb++) {
-			uint full_b_rg = (uint)rgb332_expand2to3[cb] << 1u;
-			uint full_b_b = cb << 2u;
+			uint full_b_rg = (uint)rgb332_expand2to3[cb] << 2u;
+			uint full_b_b = cb << 3u;
 			rg[ca][cb] = (uint8_t)((full_a_rg * cur_w + full_b_rg * pct) / 200u);
 			bln[ca][cb] = (uint8_t)((full_a_b * cur_w + full_b_b * pct) / 200u);
 		}
@@ -172,10 +185,7 @@ static void scanline_rebuild_blend_lut(void)
 			uint br = (b >> 4) & 3u;
 			uint bg = (b >> 2) & 3u;
 			uint bb = b & 3u;
-			scanline_blend_lut[a][b] = (uint16_t)(
-				((uint)rg[ar][br] << 8) |
-				((uint)rg[ag][bg] << 4) |
-				bln[ab][bb]);
+			scanline_blend_lut[a][b] = pack_rgb555(rg[ar][br], rg[ag][bg], bln[ab][bb]);
 		}
 	}
 }
@@ -203,9 +213,6 @@ static void scanline_rebuild_intensity_luts(void)
 		uint r = (p >> 4) & 3u;
 		uint g = (p >> 2) & 3u;
 		uint b = p & 3u;
-		uint r4 = (uint)rgb332_expand2to3[r] << 1;
-		uint g4 = (uint)rgb332_expand2to3[g] << 1;
-		uint b4 = b << 2;
 		uint16_t out;
 
 		if (mode == 1u) {
@@ -215,7 +222,7 @@ static void scanline_rebuild_intensity_luts(void)
 			if (r_ch > 3u) r_ch = 3u;
 			if (g_ch > 3u) g_ch = 3u;
 			if (b_ch > 3u) b_ch = 3u;
-			out = rgb444_from_rgb332_shift(r_ch, g_ch, b_ch);
+			out = rgb555_from_rgb222(r_ch, g_ch, b_ch);
 		} else if (mode == 2u) {
 			uint y = 2u * r + 5u * g + b;
 			uint r_l = 0, g_l = 0, b_l = 0;
@@ -228,28 +235,35 @@ static void scanline_rebuild_intensity_luts(void)
 				if (g_l > 3u) g_l = 3u;
 				if (b_l > 3u) b_l = 3u;
 			}
-			out = rgb444_from_rgb332_shift(r_l, g_l, b_l);
+			out = rgb555_from_rgb222(r_l, g_l, b_l);
 		} else if (mode == 5u) {
-			uint r5 = (r4 * level) / 100u;
-			uint g5 = (g4 * level) / 100u;
-			uint b5 = (b4 * level) / 100u;
-			if (r5 > 15u) r5 = 15u;
-			if (g5 > 15u) g5 = 15u;
-			if (b5 > 15u) b5 = 15u;
-			out = (uint16_t)((r5 << 8) | (g5 << 4) | b5);
-		} else { /* mode 6 */
-			uint y4 = 2u * r4 + 5u * g4 + b4;
-			uint r6 = 0, g6 = 0, b6 = 0;
-			if (y4 != 0u) {
-				uint y4d = (y4 * level) / 100u;
-				r6 = (r4 * y4d + y4 / 2u) / y4;
-				g6 = (g4 * y4d + y4 / 2u) / y4;
-				b6 = (b4 * y4d + y4 / 2u) / y4;
-				if (r6 > 15u) r6 = 15u;
-				if (g6 > 15u) g6 = 15u;
-				if (b6 > 15u) b6 = 15u;
+			/* RGB15 Dim: RGB555 channels, intensity=effect (100% darkest). */
+			uint r5b = (uint)rgb332_expand2to3[r] << 2; /* 0,8,16,28 */
+			uint g5b = (uint)rgb332_expand2to3[g] << 2;
+			uint b5b = b << 3;                         /* 0,8,16,24 */
+			uint rd = (r5b * level) / 100u;
+			uint gd = (g5b * level) / 100u;
+			uint bd = (b5b * level) / 100u;
+			if (rd > 31u) rd = 31u;
+			if (gd > 31u) gd = 31u;
+			if (bd > 31u) bd = 31u;
+			out = pack_rgb555(rd, gd, bd);
+		} else { /* mode 6 RGB15 Luma */
+			uint r5b = (uint)rgb332_expand2to3[r] << 2;
+			uint g5b = (uint)rgb332_expand2to3[g] << 2;
+			uint b5b = b << 3;
+			uint y5 = 2u * r5b + 5u * g5b + b5b;
+			uint rd = 0, gd = 0, bd = 0;
+			if (y5 != 0u) {
+				uint y5d = (y5 * level) / 100u;
+				rd = (r5b * y5d + y5 / 2u) / y5;
+				gd = (g5b * y5d + y5 / 2u) / y5;
+				bd = (b5b * y5d + y5 / 2u) / y5;
+				if (rd > 31u) rd = 31u;
+				if (gd > 31u) gd = 31u;
+				if (bd > 31u) bd = 31u;
 			}
-			out = (uint16_t)((r6 << 8) | (g6 << 4) | b6);
+			out = pack_rgb555(rd, gd, bd);
 		}
 		scanline_lut_dim[p] = out;
 	}
@@ -292,8 +306,8 @@ static void scanline_rebuild_static_luts(void)
 		uint r = (p >> 4) & 3u;
 		uint g = (p >> 2) & 3u;
 		uint b = p & 3u;
-		/* Off RGB444 = same shifted-RGB332 base as Dim/Luma at level 100. */
-		scanline_lut16_off[p] = rgb444_from_rgb332_shift(r, g, b);
+		/* Off RGB555 = same expand base as Dim/Luma at level 100 / modes 5/6. */
+		scanline_lut16_off[p] = rgb555_from_rgb222(r, g, b);
 		bright_rgb332_lut[p] = (uint8_t)((rgb332_expand2to3[r] << 5) |
 			(rgb332_expand2to3[g] << 2) | b);
 	}
@@ -372,9 +386,9 @@ void __not_in_flash_func(dvi_poll_dim_encode)(uint8_t *scanbuf1)
 			(uint32_t)dim_line_index * (uint32_t)pixels_in_scanline;
 	const uint8_t *pix = line;
 
-	/* Dim: modes 1-7 use RGB444 LUT -> 12bpp TMDS. Mode 0 Off uses RGB332/8bpp
-	 * (match bright). Boot logo uses legacy RGB222/6bpp to avoid underrun under
-	 * composite load. Status/menu OSD is core1 bright-path only; dim stays bare. */
+	/* Dim: modes 1-7 share RGB555 LUT -> 15-bit TMDS. Mode 0 Off
+	 * uses RGB332/8bpp (match bright). Boot logo uses legacy RGB222/6bpp to avoid
+	 * underrun under composite load. Status/menu OSD is core1 bright-path only; dim stays bare. */
 	uint32_t id = dim_job_id;
 	dim_job_pending = 0;
 
@@ -391,7 +405,7 @@ void __not_in_flash_func(dvi_poll_dim_encode)(uint8_t *scanbuf1)
 			fill_line16_from_lut(encode_line16, pix, scanline_lut_dim, (uint)pixels_in_scanline);
 		} else if (mode == 3 || mode == 4) {
 			/* 3=Solid (intensity flat); 4=legacy Grey -> same flat path after migration. */
-			fill_line16_const(encode_line16, rgb444_scanline_flat, (uint)pixels_in_scanline);
+			fill_line16_const(encode_line16, rgb555_scanline_flat, (uint)pixels_in_scanline);
 		} else if (mode == 7) {
 			const uint8_t *nbr = dim_pix_next ? dim_pix_next : pix;
 			fill_line16_blend(encode_line16, pix, nbr);
@@ -457,8 +471,7 @@ static const uint8_t *__dvi_func(bright_pix_overlay)(const uint8_t *pix, uint16_
 static void __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t *pix, const uint8_t *pix_next)
 {
 	/* Dual-core hybrid: bright RGB332-LUT/8bpp on core1 (logo: legacy RGB222);
-	 * dim Off also RGB332/8bpp (logo: RGB222); other dim modes LUT16/12bpp on core0.
-	 * FW-update UI: core1-only + vertical_repeat=2 (no dim_job / no core0 starve). */
+	 * dim Off also RGB332/8bpp (logo: RGB222); dim 1-7 LUT16/RGB555 on core0. */
 	uint32_t *bright;
 
 	if (dvi_pause_req == 1) {
@@ -545,7 +558,7 @@ void dvi_sms_prefill(struct dvi_inst *inst, uint8_t *fb, uint n_lines)
 	}
 }
 
-// FB: 320x240 RGB222 bytes; 16bpp uses encode_line16 scratch (full uint16 FB OOM).
+// FB: 320x240 RGB222 bytes; RGB555 uses encode_line16 scratch (full uint16 FB OOM).
 void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_sms)(struct dvi_inst *inst, uint8_t *scanbuf1)
 {
 	dvi_sms_ensure_luts();

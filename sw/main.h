@@ -67,7 +67,7 @@ typedef struct {
     uint32_t identifier;
     uint32_t version;
     uint32_t ntsc_pal_toggle;
-    uint32_t scanlines; /* 0 off, 1-2 RGB6 LUT, 3 Solid(+intensity), 5-6 RGB12 LUT, 7 blend; 4=legacy grey migrated */
+    uint32_t scanlines; /* 0 off, 1-2 RGB6 LUT, 3 Solid(+intensity), 5-6 RGB15 LUT, 7 blend; all 16bpp dim share RGB555; 4=legacy grey migrated */
     uint32_t intensity; /* effect strength 0..100 step 10 (100=darkest, 0=none); default 50 */
     int32_t  flash_adc_step_mv; /* offset to base 200 mV step; -100..+100 step 10; default 0 */
     int32_t  black_ref_lift_mv; /* offset to base 100 mV black lift; -100..+100 step 10; default 0 */

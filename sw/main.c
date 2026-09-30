@@ -619,7 +619,7 @@ void core1_main()
 		fflush(stdout);
 	}
 
-	dvi0.vertical_repeat = 1; /* bright line16/12bpp identity*5 + dim LUT16/12bpp (dual-core) */
+	dvi0.vertical_repeat = 1; /* bright RGB332/8bpp + dim LUT16/RGB555 dual-core */
 	dvi_set_scanline_intensity((uint)current_config.intensity);
 	dvi_set_scanline(&dvi0, current_config.scanlines);
 
@@ -1345,7 +1345,7 @@ static bool config_write_file(void)
 	int n = snprintf(out, sizeof(out),
 		"# RGBlast SMS settings\n"
 		"# Edit on the USB drive.\n"
-		"# scanlines: 0=Off 1=RGB6 Dim 2=RGB6 Luma 3=Solid 5=RGB12 Dim 6=RGB12 Luma 7=Blend\n"
+		"# scanlines: 0=Off 1=RGB6 Dim 2=RGB6 Luma 3=Solid 5=RGB15 Dim 6=RGB15 Luma 7=Blend\n"
 		"# (legacy 4=Grey -> Solid + intensity 70)\n"
 		"scanlines=%lu\n"
 		"# intensity: effect strength 0..100 step 10 (100=darkest, 0=no effect; Solid: black..white)\n"
@@ -1623,7 +1623,7 @@ void toggle_ntsc_pal_mode()
     apply_video_rate(!current_ntsc, true);
 }
 
-/* Menu cycle: Off, RGB6 Dim, RGB6 Luma, Solid, RGB12 Dim, RGB12 Luma, Blend. */
+/* Menu cycle: Off, RGB6 Dim, RGB6 Luma, Solid, RGB15 Dim, RGB15 Luma, Blend. */
 static const uint8_t scanline_menu_modes[] = { 0u, 1u, 2u, 3u, 5u, 6u, 7u };
 #define SCANLINE_MENU_MODE_COUNT (sizeof(scanline_menu_modes) / sizeof(scanline_menu_modes[0]))
 
@@ -1659,8 +1659,8 @@ static const char *scanline_mode_name(uint32_t mode)
     case 2: return "RGB6 Luma";
     case 3: return "Solid";
     case 4: return "Solid"; /* legacy Grey label suppressed */
-    case 5: return "RGB12 Dim";
-    case 6: return "RGB12 Luma";
+    case 5: return "RGB15 Dim";
+    case 6: return "RGB15 Luma";
     case 7: return "Blend";
     default: return "Off";
     }
