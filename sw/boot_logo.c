@@ -372,15 +372,15 @@ bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes)
 	fr = f_read(&fil, hdr, sizeof(hdr), &br);
 	if (fr != FR_OK || br != sizeof(hdr)) {
 		f_close(&fil);
-		printf("boot logo: hdr read fail fr=%d br=%u\n", (int)fr, (unsigned)br);
+		printf("%s: hdr read fail fr=%d br=%u\n", __func__, (int)fr, (unsigned)br);
 		return false;
 	}
-	printf("boot logo: ihdr ct=%u bd=%u interlace=%u\n",
-		(unsigned)hdr[25], (unsigned)hdr[24], (unsigned)hdr[28]);
+	printf("%s: ihdr ct=%u bd=%u interlace=%u\n",
+		__func__, (unsigned)hdr[25], (unsigned)hdr[24], (unsigned)hdr[28]);
 	fflush(stdout);
 	if (!png_ok_header(hdr, (uint32_t)sizeof(hdr))) {
 		f_close(&fil);
-		printf("boot logo: header reject\n");
+		printf("%s: header reject\n", __func__);
 		return false;
 	}
 
@@ -392,7 +392,7 @@ bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes)
 	uint16_t stage_h = (png_h > BOOT_LOGO_PNG_MAX_H) ? BOOT_LOGO_PNG_MAX_H : (uint16_t)png_h;
 	if (stage_w == 0 || stage_h == 0) {
 		f_close(&fil);
-		printf("boot logo: zero dimensions\n");
+		printf("%s: zero dimensions\n", __func__);
 		return false;
 	}
 	size_t stage_pix = (size_t)stage_w * (size_t)stage_h;
@@ -400,23 +400,23 @@ bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes)
 	size_t stage_reserve = BOOT_LOGO_MAX_PIX; /* always carve max so layout is stable */
 	if (scratch_bytes < (size_t)PNGLE_T_SIZE + stage_reserve + 512u) {
 		f_close(&fil);
-		printf("boot logo: scratch fit fail have %u need pngle+%u+bump\n",
-			(unsigned)scratch_bytes, (unsigned)stage_reserve);
+		printf("%s: scratch fit fail have %u need pngle+%u+bump\n",
+			__func__, (unsigned)scratch_bytes, (unsigned)stage_reserve);
 		fflush(stdout);
 		return false;
 	}
 	uint8_t *scratch_u8 = (uint8_t *)scratch;
 	uint8_t *staging = scratch_u8 + scratch_bytes - stage_reserve;
 	size_t pngle_region = scratch_bytes - stage_reserve;
-	printf("boot logo: scratch %u; pngle region %u; staging @ end %u (want %ux%u=%u)\n",
-		(unsigned)scratch_bytes, (unsigned)pngle_region, (unsigned)stage_reserve,
+	printf("%s: scratch %u; pngle region %u; staging @ end %u (want %ux%u=%u)\n",
+		__func__, (unsigned)scratch_bytes, (unsigned)pngle_region, (unsigned)stage_reserve,
 		(unsigned)stage_w, (unsigned)stage_h, (unsigned)stage_pix);
 	fflush(stdout);
 
 	fr = f_lseek(&fil, 0);
 	if (fr != FR_OK) {
 		f_close(&fil);
-		printf("boot logo: seek fail fr=%d\n", (int)fr);
+		printf("%s: seek fail fr=%d\n", __func__, (int)fr);
 		return false;
 	}
 
@@ -425,7 +425,7 @@ bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes)
 	pngle_t *pngle = logo_pngle_acquire(scratch, pngle_region, &bump_base, &bump_len);
 	if (!pngle) {
 		f_close(&fil);
-		printf("boot logo: pngle acquire failed\n");
+		printf("%s: pngle acquire failed\n", __func__);
 		fflush(stdout);
 		return false;
 	}
@@ -441,7 +441,7 @@ bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes)
 	pngle_set_draw_callback(pngle, logo_png_on_draw);
 	pngle_set_done_callback(pngle, logo_png_on_done);
 
-	printf("boot logo: pngle_feed...\n");
+	printf("%s: pngle_feed...\n", __func__);
 	fflush(stdout);
 
 	uint8_t buf[1024];
@@ -450,7 +450,7 @@ bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes)
 	for (;;) {
 		if (ctx.fatal || ctx.done) break;
 		if (remain >= sizeof(buf)) {
-			printf("boot logo: feed buffer exceeded\n");
+			printf("%s: feed buffer exceeded\n", __func__);
 			fflush(stdout);
 			feed_err = true;
 			break;
@@ -458,7 +458,7 @@ bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes)
 		br = 0;
 		fr = f_read(&fil, buf + remain, (UINT)(sizeof(buf) - remain), &br);
 		if (fr != FR_OK) {
-			printf("boot logo: read fail fr=%d\n", (int)fr);
+			printf("%s: read fail fr=%d\n", __func__, (int)fr);
 			fflush(stdout);
 			feed_err = true;
 			break;
@@ -467,7 +467,7 @@ bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes)
 
 		int fed = pngle_feed(pngle, buf, remain + br);
 		if (fed < 0) {
-			printf("boot logo: pngle_feed err: %s\n", pngle_error(pngle));
+			printf("%s: pngle_feed err: %s\n", __func__, pngle_error(pngle));
 			fflush(stdout);
 			feed_err = true;
 			break;
@@ -480,20 +480,20 @@ bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes)
 
 	bool ok = ctx.done && ctx.pix && !ctx.fatal && !feed_err;
 	if (!ok) {
-		printf("boot logo: decode fail done=%d fatal=%d pix=%p\n",
-			(int)ctx.done, (int)ctx.fatal, (void *)ctx.pix);
+		printf("%s: decode fail done=%d fatal=%d pix=%p\n",
+			__func__, (int)ctx.done, (int)ctx.fatal, (void *)ctx.pix);
 		fflush(stdout);
 		logo_pngle_release(pngle);
 		return false;
 	}
 
-	printf("boot logo: decode ok %ux%u\n", (unsigned)ctx.dw, (unsigned)ctx.dh);
+	printf("%s: decode ok %ux%u\n", __func__, (unsigned)ctx.dw, (unsigned)ctx.dh);
 	fflush(stdout);
 	logo_pngle_release(pngle);
 
 	logo_use_ram(ctx.dw, ctx.dh, staging);
-	printf("boot logo: pix ready %ux%u in RAM\n",
-		(unsigned)ctx.dw, (unsigned)ctx.dh);
+	printf("%s: pix ready %ux%u in RAM\n",
+		__func__, (unsigned)ctx.dw, (unsigned)ctx.dh);
 	fflush(stdout);
 	return true;
 }

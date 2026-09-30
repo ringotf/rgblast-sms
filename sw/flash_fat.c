@@ -263,11 +263,11 @@ bool flash_fat_ensure_formatted(void)
 	};
 	FRESULT fr = f_mkfs("0:", &opt, work, sizeof(work));
 	if (fr != FR_OK) {
-		printf("flash_fat: mkfs failed %d\n", (int)fr);
+		printf("%s: mkfs failed %d\n", __func__, (int)fr);
 		return false;
 	}
 	if (!flash_fat_mount(true)) {
-		printf("flash_fat: remount after mkfs failed\n");
+		printf("%s: remount after mkfs failed\n", __func__);
 		return false;
 	}
 	f_setlabel("0:RGBLAST");

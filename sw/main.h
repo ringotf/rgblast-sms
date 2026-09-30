@@ -67,16 +67,16 @@ extern volatile uint16_t sms_v_lines_to_skip;
 
 
 /* Scanline dim modes. OSD menu cycles 0..3; Blend kept for encode only (not in menu).
- * Indices match the OSD cycle; SCANLINE_RGB15_* enums keep config values; pack/encode is RGB565. */
+ * Indices match the OSD cycle; SCANLINE_RGB565_* enums keep config values; pack/encode is RGB565. */
 typedef enum {
     SCANLINE_OFF = 0,
     SCANLINE_SOLID = 1,
-    SCANLINE_RGB15_DIM = 2,
-    SCANLINE_RGB15_LUMA = 3,
+    SCANLINE_RGB565_DIM = 2,
+    SCANLINE_RGB565_LUMA = 3,
     SCANLINE_BLEND = 4, /* encode path only; hidden from OSD / config menu */
 } scanline_mode_t;
 
-#define SCANLINE_MENU_MODE_MAX SCANLINE_RGB15_LUMA /* last menu-visible mode (0..3) */
+#define SCANLINE_MENU_MODE_MAX SCANLINE_RGB565_LUMA /* last menu-visible mode (0..3) */
 
 typedef struct {
     uint32_t identifier;

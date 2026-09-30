@@ -27,7 +27,7 @@ static uint8_t bright_rgb332_lut[64];
 static uint16_t scanline_lut16_off[64]; /* full-bright RGB565 fallback */
 /* Single intensity-dependent dim LUT (RGB565 Dim/Luma). Content rebuilt for active mode. */
 static uint16_t scanline_lut_dim[64];
-static uint scanline_lut_dim_mode = (uint)SCANLINE_RGB15_DIM; /* which mode scanline_lut_dim currently holds */
+static uint scanline_lut_dim_mode = (uint)SCANLINE_RGB565_DIM; /* which mode scanline_lut_dim currently holds */
 /* Blend: lut[cur][next] RGB565. Row stride is 128 bytes, so the fill is
  * scale-and-add rather than pack-with-OR. 64*64 uint16 = 8 KiB.
  * Intensity lerps expanded RGB565 from the current pixel (0)
@@ -154,7 +154,7 @@ static inline void fill_line16_blend(
 	} while (pix != end);
 }
 
-/* Solid flat only: intensity 100% -> black, 70% -> mid grey (~old Grey), 0% -> white. */
+/* Solid flat only: intensity 100% -> black, 70% -> mid grey, 0% -> white. */
 static void scanline_update_flat(void)
 {
 	uint pct = scanline_intensity_pct;
@@ -243,7 +243,7 @@ static void scanline_rebuild_intensity_luts(void)
 		return;
 	}
 	/* Modes that do not use scanline_lut_dim: leave table untouched. */
-	if (mode != (uint)SCANLINE_RGB15_DIM && mode != (uint)SCANLINE_RGB15_LUMA) {
+	if (mode != (uint)SCANLINE_RGB565_DIM && mode != (uint)SCANLINE_RGB565_LUMA) {
 		return;
 	}
 
@@ -253,7 +253,7 @@ static void scanline_rebuild_intensity_luts(void)
 		uint b = p & 3u;
 		uint16_t out;
 
-		if (mode == (uint)SCANLINE_RGB15_DIM) {
+		if (mode == (uint)SCANLINE_RGB565_DIM) {
 			/* RGB565 Dim: 5/6/5 channels, intensity=effect (100% darkest). */
 			uint r5b = (uint)rgb332_expand2to3[r] << 2; /* 0,8,16,28 */
 			uint g6b = (uint)rgb332_expand2to3[g] << 3; /* 0,16,32,56 */
@@ -265,7 +265,7 @@ static void scanline_rebuild_intensity_luts(void)
 			if (gd > 63u) gd = 63u;
 			if (bd > 31u) bd = 31u;
 			out = pack_rgb565(rd, gd, bd);
-		} else { /* SCANLINE_RGB15_LUMA */
+		} else { /* SCANLINE_RGB565_LUMA */
 			uint r5b = (uint)rgb332_expand2to3[r] << 2;
 			uint g6b = (uint)rgb332_expand2to3[g] << 3;
 			uint b5b = b << 3;
@@ -292,8 +292,8 @@ static void dvi_sms_ensure_luts(void);
 void dvi_scanline_mode_changed(uint mode)
 {
 	scanline_lut_dim_mode = mode;
-	if (mode == (uint)SCANLINE_RGB15_DIM
-	    || mode == (uint)SCANLINE_RGB15_LUMA
+	if (mode == (uint)SCANLINE_RGB565_DIM
+	    || mode == (uint)SCANLINE_RGB565_LUMA
 	    || mode == (uint)SCANLINE_BLEND) {
 		scanline_rebuild_intensity_luts();
 	}
@@ -481,7 +481,7 @@ void __not_in_flash_func(dvi_poll_dim_encode)(uint8_t *scanbuf1)
 			(uint32_t)dim_line_index * (uint32_t)pixels_in_scanline;
 	const uint8_t *pix = line;
 
-	/* Dim: Solid/RGB15/Blend share RGB565 -> 16-bit TMDS. Off uses RGB332/8bpp.
+	/* Dim: Solid/RGB565 Dim/Luma/Blend share RGB565 -> 16-bit TMDS. Off uses RGB332/8bpp.
 	 * The menu badge is stamped after the effect fill, over the badge span only,
 	 * so the blend loop stays a straight lookup. Boot logo: Off also composites
 	 * on dim (full logo bright+dim); any scanline mode keeps bright-only. */
@@ -507,7 +507,7 @@ void __not_in_flash_func(dvi_poll_dim_encode)(uint8_t *scanbuf1)
 		dim_osd_stamp_rgb332(scratch, vis_y);
 		dvi_tmds_encode_rgb332(buf, dim_job_inst->timing->h_active_pixels, scratch);
 	} else {
-		if (mode == (uint32_t)SCANLINE_RGB15_DIM || mode == (uint32_t)SCANLINE_RGB15_LUMA) {
+		if (mode == (uint32_t)SCANLINE_RGB565_DIM || mode == (uint32_t)SCANLINE_RGB565_LUMA) {
 			/* Never rebuild LUTs mid-active (menu L/R). Stale table for <=1 frame
 			 * until vblank dvi_rebuild_scanline_intensity_luts / mode_changed. */
 			fill_line16_from_lut(encode_line16, pix, scanline_lut_dim, (uint)pixels_in_scanline);

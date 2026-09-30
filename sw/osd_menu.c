@@ -35,8 +35,8 @@ void reapply_csync_from_config(void);
 static const uint8_t scanline_menu_modes[] = {
 	(uint8_t)SCANLINE_OFF,
 	(uint8_t)SCANLINE_SOLID,
-	(uint8_t)SCANLINE_RGB15_DIM,
-	(uint8_t)SCANLINE_RGB15_LUMA,
+	(uint8_t)SCANLINE_RGB565_DIM,
+	(uint8_t)SCANLINE_RGB565_LUMA,
 };
 #define SCANLINE_MENU_MODE_COUNT (sizeof(scanline_menu_modes) / sizeof(scanline_menu_modes[0]))
 
@@ -65,8 +65,8 @@ const char *scanline_mode_name(uint32_t mode)
 {
     switch (mode) {
     case SCANLINE_SOLID: return "Solid";
-    case SCANLINE_RGB15_DIM: return "RGB565 Dim";
-    case SCANLINE_RGB15_LUMA: return "RGB565 Luma";
+    case SCANLINE_RGB565_DIM: return "RGB565 Dim";
+    case SCANLINE_RGB565_LUMA: return "RGB565 Luma";
     case SCANLINE_BLEND: return "Blend";
     default: return "Off";
     }
@@ -191,8 +191,8 @@ static void apply_scanline_mode(uint32_t mode, bool refresh_menu, bool mark_dirt
      * Dim/Luma table refresh joins intensity_lut_rebuild_pending on vblank. */
     current_config.scanlines = mode;
     dvi_set_scanline_live(&dvi0, current_config.scanlines);
-    if (mode == (uint32_t)SCANLINE_RGB15_DIM
-        || mode == (uint32_t)SCANLINE_RGB15_LUMA
+    if (mode == (uint32_t)SCANLINE_RGB565_DIM
+        || mode == (uint32_t)SCANLINE_RGB565_LUMA
         || mode == (uint32_t)SCANLINE_BLEND) {
         intensity_lut_rebuild_pending = true;
     }

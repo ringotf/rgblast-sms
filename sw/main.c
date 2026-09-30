@@ -593,11 +593,11 @@ void config_audio(void)
 //
 void core1_main()
 {
-	printf("core1_main: start\n");
+	printf("%s: start\n", __func__);
 	fflush(stdout);
 
 	if (!core1_dvi_inited) {
-		printf("core1_main: dvi_init before\n");
+		printf("%s: dvi_init before\n", __func__);
 		fflush(stdout);
 		dvi0.timing = &DVI_TIMING;
 		dvi0.ser_cfg = pico_sms_rgb_conf;
@@ -616,7 +616,7 @@ void core1_main()
 		config_audio();
 		dvi_register_irqs_this_core(&dvi0, DVI_DMA_IRQ);
 		core1_dvi_inited = true;
-		printf("core1_main: dvi_init after\n");
+		printf("%s: dvi_init after\n", __func__);
 		fflush(stdout);
 	}
 
@@ -625,7 +625,7 @@ void core1_main()
 	dvi_set_scanline(&dvi0, current_config.scanlines);
 
 	while (true) {
-		printf("core1_main: HPD wait start\n");
+		printf("%s: HPD wait start\n", __func__);
 		fflush(stdout);
 		while (!gpio_get(HPD_PIN)) {
 			tight_loop_contents();
@@ -634,16 +634,16 @@ void core1_main()
 		if (!gpio_get(HPD_PIN)) {
 			continue;
 		}
-		printf("core1_main: HPD wait done\n");
+		printf("%s: HPD wait done\n", __func__);
 		fflush(stdout);
 
 		fill_framebuffer_with_test_pattern();
 		boot_logo_init(current_config.boot_logo_sec);
-		printf("core1_main: prefill+dvi_start\n");
+		printf("%s: prefill+dvi_start\n", __func__);
 		fflush(stdout);
 		dvi_sms_prefill(&dvi0, IMAGE_DATA, 3);
 		dvi_sms_start(&dvi0);
-		printf("core1_main: dvi_is_started=%d enter scanbuf\n", (int)dvi_is_started(&dvi0));
+		printf("%s: dvi_is_started=%d enter scanbuf\n", __func__, (int)dvi_is_started(&dvi0));
 		fflush(stdout);
 		dvi_scanbuf_main_12bpp_noqueue_sms(&dvi0, IMAGE_DATA);
 		dvi_stop(&dvi0);
@@ -1338,7 +1338,7 @@ static bool config_read_file(void)
 	FIL fil;
 	FRESULT fr = f_open(&fil, CONFIG_TXT_PATH, FA_READ);
 	if (fr != FR_OK) {
-		printf("load_config: config.txt open failed (%d)\n", (int)fr);
+		printf("%s: config.txt open failed (%d)\n", __func__, (int)fr);
 		return false;
 	}
 
@@ -1347,7 +1347,7 @@ static bool config_read_file(void)
 	fr = f_read(&fil, buf, sizeof(buf) - 1u, &br);
 	f_close(&fil);
 	if (fr != FR_OK) {
-		printf("load_config: config.txt read failed (%d)\n", (int)fr);
+		printf("%s: config.txt read failed (%d)\n", __func__, (int)fr);
 		return false;
 	}
 	buf[br] = '\0';
@@ -1361,7 +1361,7 @@ static bool config_write_file(void)
 	FIL fil;
 	FRESULT fr = f_open(&fil, CONFIG_TXT_PATH, FA_WRITE | FA_CREATE_ALWAYS);
 	if (fr != FR_OK) {
-		printf("save_config: config.txt open failed (%d)\n", (int)fr);
+		printf("%s: config.txt open failed (%d)\n", __func__, (int)fr);
 		return false;
 	}
 
@@ -1394,7 +1394,7 @@ static bool config_write_file(void)
 		(unsigned)current_config.boot_logo_sec);
 	if (n <= 0 || (size_t)n >= sizeof(out)) {
 		f_close(&fil);
-		printf("save_config: format failed\n");
+		printf("%s: format failed\n", __func__);
 		return false;
 	}
 
@@ -1402,7 +1402,7 @@ static bool config_write_file(void)
 	fr = f_write(&fil, out, (UINT)n, &bw);
 	FRESULT fc = f_close(&fil);
 	if (fr != FR_OK || bw != (UINT)n || fc != FR_OK) {
-		printf("save_config: config.txt write failed (fr=%d bw=%u/%d fc=%d)\n",
+		printf("%s: config.txt write failed (fr=%d bw=%u/%d fc=%d)\n", __func__,
 			(int)fr, (unsigned)bw, n, (int)fc);
 		return false;
 	}
@@ -1418,7 +1418,7 @@ static bool config_mount_writable(void)
 	if (flash_fat_mount(true)) {
 		return true;
 	}
-	printf("load_config: FatFS mount failed - trying format\n");
+	printf("%s: FatFS mount failed - trying format\n", __func__);
 	return flash_fat_ensure_formatted();
 }
 
@@ -1518,7 +1518,7 @@ void load_config(void)
 	}
 
 	if (!mounted) {
-		printf("load_config: FatFS unavailable - using defaults (scanlines=%lu intensity=%lu rate=%u)\n",
+		printf("%s: FatFS unavailable - using defaults (scanlines=%lu intensity=%lu rate=%u)\n", __func__,
 			(unsigned long)current_config.scanlines,
 			(unsigned long)current_config.intensity,
 			current_config.ntsc_pal_toggle ? 60u : 50u);
@@ -1526,7 +1526,7 @@ void load_config(void)
 	}
 
 	if (config_read_file()) {
-		printf("load_config: loaded config.txt scanlines=%lu intensity=%lu rate=%u\n",
+		printf("%s: loaded config.txt scanlines=%lu intensity=%lu rate=%u\n", __func__,
 			(unsigned long)current_config.scanlines,
 			(unsigned long)current_config.intensity,
 			current_config.ntsc_pal_toggle ? 60u : 50u);
@@ -1537,18 +1537,18 @@ void load_config(void)
 	}
 
 	/* Missing/corrupt config.txt: keep apply_defaults (scanlines=0) and write a fresh file. */
-	printf("load_config: no config.txt - defaults scanlines=%lu intensity=%lu rate=%u\n",
+	printf("%s: no config.txt - defaults scanlines=%lu intensity=%lu rate=%u\n", __func__,
 		(unsigned long)current_config.scanlines,
 		(unsigned long)current_config.intensity,
 		current_config.ntsc_pal_toggle ? 60u : 50u);
 
 	if (config_write_file()) {
-		printf("load_config: wrote config.txt scanlines=%lu intensity=%lu rate=%u\n",
+		printf("%s: wrote config.txt scanlines=%lu intensity=%lu rate=%u\n", __func__,
 			(unsigned long)current_config.scanlines,
 			(unsigned long)current_config.intensity,
 			current_config.ntsc_pal_toggle ? 60u : 50u);
 	} else {
-		printf("load_config: failed to write config.txt\n");
+		printf("%s: failed to write config.txt\n", __func__);
 	}
 
 	if (owned) {
@@ -1639,7 +1639,7 @@ void apply_video_rate(bool ntsc, bool mark_dirty)
     if (mark_dirty) {
         scanline_cfg_dirty = true;
         scanline_cfg_dirty_at = time_us_32();
-        printf("video: rate %s\n", current_ntsc ? "60Hz" : "50Hz");
+        printf("%s: rate %s\n", __func__, current_ntsc ? "60Hz" : "50Hz");
     }
 }
 
@@ -2268,7 +2268,7 @@ static void core0_service_led(uint32_t now)
  * Fixes vertical wrap when resume only did prefill+dvi_start. */
 static void capture_rearm_for_resume(void)
 {
-	printf("capture: rearm for resume (stop SMs/DMA, reset vsync+capture, pio_start)\n");
+	printf("%s: rearm for resume (stop SMs/DMA, reset vsync+capture, pio_start)\n", __func__);
 
 	irq_set_enabled(PIO0_IRQ_0, false);
 
@@ -2306,7 +2306,7 @@ static void capture_rearm_for_resume(void)
 	pio_start();
 
 	irq_set_enabled(PIO0_IRQ_0, true);
-	printf("capture: rearm done (frame_arm_count=%lu)\n",
+	printf("%s: rearm done (frame_arm_count=%lu)\n", __func__,
 		(unsigned long)frame_arm_count);
 }
 
@@ -2314,7 +2314,7 @@ static void capture_rearm_for_resume(void)
  * may still be entering/at state 2 -  that leaves HDMI blank forever. */
 static void core0_persist_release_pause(const char *why)
 {
-	printf("persist: release (%s) req=%lu -> 3\n",
+	printf("%s: release (%s) req=%lu -> 3\n", __func__,
 		why, (unsigned long)dvi_pause_req);
 	__dmb();
 	dvi_pause_req = 3;
@@ -2324,7 +2324,7 @@ static void core0_persist_release_pause(const char *why)
 	while (dvi_pause_req != 0) {
 		dvi_poll_dim_encode(IMAGE_DATA);
 		if ((uint32_t)(time_us_32() - t0) > 1000000u) {
-			printf("persist: resume timeout (force req=0, was %lu)\n",
+			printf("%s: resume timeout (force req=0, was %lu)\n", __func__,
 				(unsigned long)dvi_pause_req);
 			dvi_pause_req = 0;
 			__dmb();
@@ -2332,7 +2332,7 @@ static void core0_persist_release_pause(const char *why)
 		}
 		tight_loop_contents();
 	}
-	printf("persist: resume done req=%lu\n", (unsigned long)dvi_pause_req);
+	printf("%s: resume done req=%lu\n", __func__, (unsigned long)dvi_pause_req);
 }
 
 /* Debounced flash save WITHOUT pausing DVI (retry path).
@@ -2355,22 +2355,22 @@ static void core0_persist_config_if_due(uint32_t now)
 		return;
 	}
 
-	printf("persist: save_config retry (DVI still running, no pause)\n");
+	printf("%s: save_config retry (DVI still running, no pause)\n", __func__);
 	/* Flash may starve TMDS briefly - show black underrun instead of red. */
 	dvi_set_underrun_rgb(0, 0, 0);
 	bool ok = save_config();
 	/* Arm black hold; LUT flush stays deferred to vblank; late_scanline_ctr drains in IRQ. */
 	osd_menu_ur_mask_settle_after_save();
 	osd_menu_ur_mask_black_frames(POST_SAVE_BLACK_HOLD_FRAMES);
-	printf("persist: save exit ok=%d\n", ok ? 1 : 0);
+	printf("%s: save exit ok=%d\n", __func__, ok ? 1 : 0);
 	if (ok) {
 		scanline_cfg_dirty = false;
 	} else {
-		printf("persist: save failed - leave dirty for retry\n");
+		printf("%s: save failed - leave dirty for retry\n", __func__);
 	}
 
 	backoff_until = time_us_32() + 500000u;
-	printf("persist: complete\n");
+	printf("%s: complete\n", __func__);
 }
 
 
@@ -2509,9 +2509,19 @@ int main(void)
 	/* DEBUG_TX/RX on GP0/GP1 - serial via probe without target USB. */
 	stdio_uart_init();
 
+	printf("------------\n");
+	printf("RGBlast SMS\n");
+	printf("Flash: %lu bytes, FatFS @ 0x%X (%lu sectors)\n",
+		(unsigned long)flash_fat_detect_size(),
+		(unsigned)flash_fat_base_offset(),
+		(unsigned long)flash_fat_sector_count());
+	printf("------------\n");
+	//fflush(stdout);
+
 	/* Mount FatFS and load/create config.txt before MSC or HDMI so a
 	 * Pause-held MSC boot always exposes defaults on the USB volume. */
 	load_config();
+
 
 	if (g_usb_msc_mode)
 	{
@@ -2521,14 +2531,7 @@ int main(void)
 			sleep_ms(10);
 		}
 
-		printf("------------\n");
-		printf("RGBlast SMS\n");
-		printf("Flash: %lu bytes, FatFS @ 0x%X (%lu sectors)\n",
-			(unsigned long)flash_fat_detect_size(),
-			(unsigned)flash_fat_base_offset(),
-			(unsigned long)flash_fat_sector_count());
-		printf("------------\n");
-		//fflush(stdout);
+	
 
 		/* Remount if load_config left the volume unmounted (normal). */
 		flash_fat_ensure_formatted();
@@ -2667,22 +2670,22 @@ int main(void)
 	// Decode logo.png from FatFS (RO) every boot into IMAGE_DATA scratch,
 	// then copy the pixels into RAM. Must run before DMA/PIO so capture
 	// does not write IMAGE_DATA during decode.
-	printf("boot logo: mounting FatFS...\n");
+	printf("%s: mounting FatFS...\n", __func__);
 	fflush(stdout);
 	if (flash_fat_mount(false)) {
-		printf("boot logo: mount ok, trying logo.png\n");
+		printf("%s: mount ok, trying logo.png\n", __func__);
 		fflush(stdout);
 		if (boot_logo_try_load_png(IMAGE_DATA, IMAGE_SIZE_BYTES)) {
-			printf("boot logo: custom logo.png loaded\n");
+			printf("%s: custom logo.png loaded\n", __func__);
 		} else {
-			printf("boot logo: no valid logo.png - PETSCII badge\n");
+			printf("%s: no valid logo.png - PETSCII badge\n", __func__);
 		}
 		flash_fat_unmount();
 	} else {
-		printf("boot logo: FatFS mount failed - PETSCII badge\n");
+		printf("%s: FatFS mount failed - PETSCII badge\n", __func__);
 	}
 
-	printf("dvi scanlines: %s intensity=%lu%%\n", scanline_mode_name(current_config.scanlines), (unsigned long)current_config.intensity);
+	printf("%s: scanlines: %s intensity=%lu%%\n", __func__, scanline_mode_name(current_config.scanlines), (unsigned long)current_config.intensity);
 	fflush(stdout);
 
 	// Decode scratch clobbers IMAGE_DATA - restore test pattern before DMA.
@@ -2700,7 +2703,7 @@ int main(void)
     
 	{
 		struct mallinfo mi = mallinfo();
-		printf("heap before core1: fordblks=%u uordblks=%u\n",
+		printf("%s: heap before core1: fordblks=%u uordblks=%u\n", __func__,
 			(unsigned)mi.fordblks, (unsigned)mi.uordblks);
 		fflush(stdout);
 	}
@@ -2713,13 +2716,13 @@ int main(void)
 		while (!dvi_is_started(&dvi0)) {
 			dvi_poll_dim_encode(IMAGE_DATA);
 			if ((uint32_t)(time_us_32() - t0) > 8000000u) {
-				printf("core0: wait dvi_is_started TIMEOUT\n");
+				printf("%s: wait dvi_is_started TIMEOUT\n", __func__);
 				fflush(stdout);
 				break;
 			}
 			tight_loop_contents();
 		}
-		printf("core0: dvi_is_started=%d after %lu us\n",
+		printf("%s: dvi_is_started=%d after %lu us\n", __func__,
 			(int)dvi_is_started(&dvi0),
 			(unsigned long)(time_us_32() - t0));
 		fflush(stdout);
