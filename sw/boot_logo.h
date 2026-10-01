@@ -180,4 +180,8 @@ bool status_osd_menu_open_begin(const char *text); /* true => rebuild pending */
 bool status_osd_menu_open_step(void); /* true when published (menu active) */
 bool status_osd_menu_open_busy(void);
 void status_osd_hide(void);
+/* Immediate one-line status on the menu badge (no ^ prefix). Reuses menu_badge
+ * RAM; PNG screenshot dump does not need that buffer. Publish is flag+dmb
+ * (same composite path as the menu). Safe to call while capture is frozen. */
+void status_osd_show_status(const char *text);
 

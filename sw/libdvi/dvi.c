@@ -1,10 +1,14 @@
 #include <stdlib.h>
 #include "hardware/dma.h"
+#include "pico/time.h"
 #include "hardware/irq.h"
 
 #include "dvi.h"
 #include "dvi_timing.h"
 #include "dvi_serialiser.h"
+
+/* SMS underrun OSD (dvi_sms.c): Saving... over solid fill. */
+extern const uint32_t *dvi_sms_underrun_osd_tmds(uint v_ctr);
 #include "tmds_encode.h"
 
 
@@ -152,6 +156,9 @@ void dvi_start(struct dvi_inst *inst) {
     if (inst->dvi_started) {
         return;
     }
+    /* Re-arm sync-lane IRQ cleared by dvi_stop (timed abort path). */
+    dma_channel_set_irq0_enabled(inst->dma_cfg[TMDS_SYNC_LANE].chan_data, true);
+
     _dvi_load_dma_op(inst->dma_cfg, &inst->dma_list_vblank_nosync);
     dma_start_channel_mask(
         (1u << inst->dma_cfg[0].chan_ctrl) |
@@ -159,10 +166,17 @@ void dvi_start(struct dvi_inst *inst) {
         (1u << inst->dma_cfg[2].chan_ctrl));
 
     // We really don't want the FIFOs to bottom out, so wait for full before
-    // starting the shift-out.
-    for (int i = 0; i < N_TMDS_LANES; ++i)
-        while (!pio_sm_is_tx_fifo_full(inst->ser_cfg.pio, inst->ser_cfg.sm_tmds[i]))
+    // starting the shift-out. Bound the wait so a wedged PIO cannot park core1
+    // forever with started still 0 (force_restart would then also fail).
+    for (int i = 0; i < N_TMDS_LANES; ++i) {
+        uint32_t t0 = time_us_32();
+        while (!pio_sm_is_tx_fifo_full(inst->ser_cfg.pio, inst->ser_cfg.sm_tmds[i])) {
+            if ((uint32_t)(time_us_32() - t0) > 5000u) {
+                break;
+            }
             tight_loop_contents();
+        }
+    }
     dvi_serialiser_enable(&inst->ser_cfg, true);
     inst->dvi_started = true;
 }
@@ -171,22 +185,40 @@ void dvi_stop(struct dvi_inst *inst) {
     if (!inst->dvi_started) {
         return;
     }
-    uint mask  = 0;
-    for (int i = 0; i < N_TMDS_LANES; ++i) {
-        dma_channel_config cfg = dma_channel_get_default_config(inst->dma_cfg[i].chan_ctrl);
-        dma_channel_set_config(inst->dma_cfg[i].chan_ctrl, &cfg, false);
-        cfg = dma_channel_get_default_config(inst->dma_cfg[i].chan_data);
-        dma_channel_set_config(inst->dma_cfg[i].chan_data, &cfg, false);
-        mask |= 1 << inst->dma_cfg[i].chan_data;
-        mask |= 1 << inst->dma_cfg[i].chan_ctrl;
-    }
+    /* Abort by channel INDEX (not bitmask). Never spin forever on BUSY:
+     * after screenshot/thaw a lane can stick BUSY after abort write, which
+     * parked core1 in stop with req already acked (UART: req=3 started=1). */
+    uint sync_data = inst->dma_cfg[TMDS_SYNC_LANE].chan_data;
+    dma_channel_set_irq0_enabled(sync_data, false);
 
-    dma_channel_abort(mask);
-    dma_irqn_acknowledge_channel(0, inst->dma_cfg[TMDS_SYNC_LANE].chan_data);
-    dma_hw->ints0 = 1u << inst->dma_cfg[TMDS_SYNC_LANE].chan_data;
+    for (int i = 0; i < N_TMDS_LANES; ++i) {
+        hw_clear_bits(&dma_hw->ch[inst->dma_cfg[i].chan_ctrl].al1_ctrl,
+            DMA_CH0_CTRL_TRIG_EN_BITS);
+        hw_clear_bits(&dma_hw->ch[inst->dma_cfg[i].chan_data].al1_ctrl,
+            DMA_CH0_CTRL_TRIG_EN_BITS);
+    }
+    for (int i = 0; i < N_TMDS_LANES; ++i) {
+        uint chs[2] = { inst->dma_cfg[i].chan_ctrl, inst->dma_cfg[i].chan_data };
+        for (int j = 0; j < 2; ++j) {
+            uint ch = chs[j];
+            dma_hw->abort = 1u << ch;
+            uint32_t t0 = time_us_32();
+            while (dma_hw->ch[ch].ctrl_trig & DMA_CH0_CTRL_TRIG_BUSY_BITS) {
+                if ((uint32_t)(time_us_32() - t0) > 2000u) {
+                    /* Force-quiesce: sticky BUSY after DREQ starve / bad chain. */
+                    dma_hw->ch[ch].al1_ctrl = 0;
+                    break;
+                }
+                tight_loop_contents();
+            }
+        }
+    }
+    dma_irqn_acknowledge_channel(0, sync_data);
+    dma_hw->ints0 = 1u << sync_data;
 
     dvi_serialiser_enable(&inst->ser_cfg, false);
     inst->dvi_started = false;
+    /* IRQs re-enabled on next dvi_start path / core1 irq_set_enabled. */
 }
 
 static inline void __dvi_func_x(_dvi_prepare_scanline_8bpp)(struct dvi_inst *inst, uint32_t *scanbuf) {
@@ -440,7 +472,15 @@ static void __dvi_func(dvi_dma_irq_handler)(struct dvi_inst *inst) {
                 dvi_update_scanline_data_dma(inst->timing, tmdsbuf, &inst->dma_list_active, inst->data_island_is_enabled);
                 dma_list_selected =  &inst->dma_list_active;
             } else {
-                dma_list_selected = &inst->dma_list_error;
+                /* Underrun: prefer precomputed Saving... strip on red when armed. */
+                const uint32_t *osd_tmds = dvi_sms_underrun_osd_tmds(inst->timing_state.v_ctr);
+                if (osd_tmds) {
+                    dvi_update_scanline_data_dma(inst->timing, osd_tmds, &inst->dma_list_active,
+                        inst->data_island_is_enabled);
+                    dma_list_selected = &inst->dma_list_active;
+                } else {
+                    dma_list_selected = &inst->dma_list_error;
+                }
             }
 
             if (inst->scanline_callback && inst->timing_state.v_ctr % inst->vertical_repeat == inst->vertical_repeat - 1) {

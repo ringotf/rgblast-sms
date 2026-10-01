@@ -587,6 +587,24 @@ void config_audio(void)
 }
 
 
+/* recover-v2: relaunch encode without HPD wait / test-pattern wipe. */
+void core1_main(void);
+void core1_encode_reenter(void)
+{
+	printf("%s: recover-v2 reenter encode\n", __func__);
+	fflush(stdout);
+	irq_set_enabled(DVI_DMA_IRQ, true);
+	dvi0.vertical_repeat = 1;
+	dvi_sms_prefill(&dvi0, IMAGE_DATA, 3);
+	dvi_sms_start(&dvi0);
+	printf("%s: started=%d enter scanbuf\n", __func__, (int)dvi_is_started(&dvi0));
+	fflush(stdout);
+	dvi_scanbuf_main_12bpp_noqueue_sms(&dvi0, IMAGE_DATA);
+	dvi_stop(&dvi0);
+	/* HDMI unplug path: fall through to normal HPD loop. */
+	core1_main();
+}
+
 //
 //secondary dvi output loop
 //
@@ -635,6 +653,10 @@ void core1_main()
 		}
 		printf("%s: HPD wait done\n", __func__);
 		fflush(stdout);
+
+		/* After multicore_reset_core1 relaunch, NVIC enables are clear; handler
+		 * registration in shared table remains from first init. */
+		irq_set_enabled(DVI_DMA_IRQ, true);
 
 		fill_framebuffer_with_test_pattern();
 		boot_logo_init(current_config.boot_logo_sec);

@@ -5,10 +5,15 @@
 #include "hardware/sync.h"
 #include "pico/platform.h"
 #include "pico/time.h"
+#include "pico/multicore.h"
 
 #include "dvi_sms.h"
 #include "libdvi/tmds_encode.h"
 #include "main.h"
+
+/* Relaunch target after force_restart kills a hung encode core. */
+void core1_encode_reenter(void);
+#include "petscii_font.h"
 
 #define __dvi_func(f) __not_in_flash_func(f)
 
@@ -79,6 +84,70 @@ void dvi_set_underrun_rgb(uint8_t r, uint8_t g, uint8_t b)
 }
 #endif
 
+
+/* Underrun OSD: "Saving..." over solid fill during FatFS dump.
+ * Library empty_scanline_tmds is a 1-word ring (no y awareness), so badge
+ * rows that miss encode are wiped to solid colour. When armed, the DMA IRQ
+ * blits a precomputed identity-TMDS strip onto a red ping-pong line for the
+ * glyph band (STATUS_OSD_Y + PAD_Y .. + FONT_H). Keeps red underrun elsewhere.
+ * ~15.4 KiB BSS (8x80x3 strips + 2 full lines); leaves DVI_N_TMDS_BUFFERS=6.
+ */
+#define UR_OSD_STRIP_W    80u
+#define UR_OSD_ROWS       ((uint)BOOT_LOGO_FONT_H)
+#define UR_OSD_FB_Y0      ((uint)(STATUS_OSD_Y + BOOT_LOGO_PAD_Y))
+#define UR_OSD_DST_X      ((uint)(BOOT_LOGO_MARGIN_X + BOOT_LOGO_PAD_X))
+#define UR_OSD_WORDS_CH   320u
+#define UR_OSD_LINE_WORDS (UR_OSD_WORDS_CH * 3u)
+
+static uint32_t ur_osd_strip[UR_OSD_ROWS][UR_OSD_STRIP_W * 3u] __attribute__((aligned(8)));
+static uint32_t ur_osd_ping[2][UR_OSD_LINE_WORDS] __attribute__((aligned(8)));
+static volatile uint32_t ur_osd_armed;
+static uint8_t ur_osd_ping_sel;
+
+static void ur_osd_fill_line_solid(uint32_t *dst)
+{
+#if DVI_SYMBOLS_PER_WORD == 2
+	uint32_t b = empty_scanline_tmds[0];
+	uint32_t g = empty_scanline_tmds[1];
+	uint32_t r = empty_scanline_tmds[2];
+	uint32_t *db = dst;
+	uint32_t *dg = dst + UR_OSD_WORDS_CH;
+	uint32_t *dr = dst + 2u * UR_OSD_WORDS_CH;
+	for (uint i = 0; i < UR_OSD_WORDS_CH; i++) {
+		db[i] = b;
+		dg[i] = g;
+		dr[i] = r;
+	}
+#else
+	(void)dst;
+#endif
+}
+
+static void ur_osd_draw_text_row(uint8_t *line, uint glyph_row, const char *text)
+{
+	memset(line, PIX6_RED, (size_t)pixels_in_scanline);
+	uint x = UR_OSD_DST_X;
+	for (const char *p = text; *p; p++) {
+		if (x + (uint)BOOT_LOGO_FONT_W > UR_OSD_DST_X + UR_OSD_STRIP_W) {
+			break;
+		}
+		if (x + (uint)BOOT_LOGO_FONT_W > (uint)pixels_in_scanline) {
+			break;
+		}
+		const uint8_t *rows = petscii_glyph_rows(*p);
+		if (rows) {
+			uint8_t bits = rows[glyph_row];
+			const int msb = BOOT_LOGO_FONT_W - 1;
+			for (int col = 0; col < BOOT_LOGO_FONT_W; col++) {
+				if (bits & (uint8_t)(1u << (msb - col))) {
+					line[x + (uint)col] = PIX6_WHITE;
+				}
+			}
+		}
+		x += (uint)BOOT_LOGO_ADVANCE;
+	}
+}
+
 /* Off-mode identity: 2-bit channel -> 8-bit bit-replicate then TMDS table.
  * 00->0x00, 01->0x55, 10->0xAA, 11->0xFF. tmds_table is 6-bit (level~idx<<2),
  * so symbols are tmds_table[v>>2]. Matches DVI_TMDS_SYM_BLACK / _FULL endpoints.
@@ -122,6 +191,88 @@ static __force_inline void dvi_tmds_encode_rgb222_identity(uint32_t *tmdsbuf, ui
 	(void)tmdsbuf; (void)pixwidth; (void)pix;
 #endif
 }
+
+void dvi_sms_underrun_osd_arm(void)
+{
+#if DVI_SYMBOLS_PER_WORD == 2
+	static const char msg[] = "Saving...";
+	uint8_t line[320] __attribute__((aligned(8)));
+
+	ur_osd_armed = 0;
+	__dmb();
+
+	for (uint row = 0; row < UR_OSD_ROWS; row++) {
+		ur_osd_draw_text_row(line, row, msg);
+		/* Encode into ping[0] scratch (too big for core0 stack). */
+		dvi_tmds_encode_rgb222_identity(ur_osd_ping[0], 640u, line);
+		for (uint ch = 0; ch < 3u; ch++) {
+			memcpy(ur_osd_strip[row] + ch * UR_OSD_STRIP_W,
+				ur_osd_ping[0] + ch * UR_OSD_WORDS_CH + UR_OSD_DST_X,
+				UR_OSD_STRIP_W * sizeof(uint32_t));
+		}
+	}
+	ur_osd_fill_line_solid(ur_osd_ping[0]);
+	ur_osd_fill_line_solid(ur_osd_ping[1]);
+	ur_osd_ping_sel = 0;
+	__dmb();
+	ur_osd_armed = 1;
+	__dmb();
+	printf("%s: armed Saving... underrun OSD (%u rows x %u px)\n",
+		__func__, (unsigned)UR_OSD_ROWS, (unsigned)UR_OSD_STRIP_W);
+#endif
+}
+
+void dvi_sms_underrun_osd_disarm(void)
+{
+	ur_osd_armed = 0;
+	__dmb();
+}
+
+const uint32_t *__not_in_flash_func(dvi_sms_underrun_osd_tmds)(uint v_ctr)
+{
+#if DVI_SYMBOLS_PER_WORD == 2
+	uint fb_y;
+	uint row;
+	uint8_t sel;
+	uint32_t *dst;
+	static uint ur_osd_cached_fb_y = 0xffffffffu;
+	static uint8_t ur_osd_cached_sel;
+
+	if (!ur_osd_armed) {
+		ur_osd_cached_fb_y = 0xffffffffu;
+		return NULL;
+	}
+	/* dual-core bright+dim => two TMDS lines per FB y (vertical_repeat==1). */
+	fb_y = v_ctr >> 1;
+	if (fb_y < UR_OSD_FB_Y0 || fb_y >= UR_OSD_FB_Y0 + UR_OSD_ROWS) {
+		return NULL;
+	}
+	/* Reuse the composed ping for the dim twin of the same FB y (no second blit
+	 * while DMA may still be reading that buffer). */
+	if (fb_y == ur_osd_cached_fb_y) {
+		return ur_osd_ping[ur_osd_cached_sel];
+	}
+	row = fb_y - UR_OSD_FB_Y0;
+	sel = (uint8_t)(ur_osd_ping_sel ^ 1u);
+	ur_osd_ping_sel = sel;
+	dst = ur_osd_ping[sel];
+	/* RAM word copy - avoid libc memcpy (may be XIP) inside DMA IRQ. */
+	for (uint ch = 0; ch < 3u; ch++) {
+		uint32_t *d = dst + ch * UR_OSD_WORDS_CH + UR_OSD_DST_X;
+		const uint32_t *s = ur_osd_strip[row] + ch * UR_OSD_STRIP_W;
+		for (uint i = 0; i < UR_OSD_STRIP_W; i++) {
+			d[i] = s[i];
+		}
+	}
+	ur_osd_cached_fb_y = fb_y;
+	ur_osd_cached_sel = sel;
+	return dst;
+#else
+	(void)v_ctr;
+	return NULL;
+#endif
+}
+
 
 /* Non-Off bright: LUT RGB222->RGB332 then DVI_8BPP encode.
  * R/G: 2-bit channels expanded by bit replication into 3-bit RGB332 fields
@@ -576,7 +727,7 @@ void __not_in_flash_func(dvi_poll_dim_encode)(uint8_t *scanbuf1)
 	dim_job_done = 1;
 }
 
-static void dvi_recycle_tmds_buffers(struct dvi_inst *inst)
+static void __dvi_func(dvi_recycle_tmds_buffers)(struct dvi_inst *inst)
 {
 	uint32_t *buf;
 	while (queue_try_remove_u32(&inst->q_tmds_valid, &buf)) {
@@ -589,6 +740,12 @@ static void dvi_recycle_tmds_buffers(struct dvi_inst *inst)
 	if (inst->tmds_buf_release[1]) {
 		(void)queue_try_add_u32(&inst->q_tmds_free, &inst->tmds_buf_release[1]);
 		inst->tmds_buf_release[1] = NULL;
+	}
+	/* Pause can abort after dim_job_done but before q_tmds_valid add - reclaim
+	 * or prefill deadlocks with DVI left stopped (permanent black HDMI). */
+	if (dim_job_done && dim_tmdsbuf) {
+		(void)queue_try_add_u32(&inst->q_tmds_free, &dim_tmdsbuf);
+		dim_tmdsbuf = NULL;
 	}
 	dim_job_id++;
 	__dmb();
@@ -689,12 +846,22 @@ static void __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t 
 		}
 		tight_loop_contents();
 	}
-    
+
 	if (dvi_pause_req == 1) {
+		if (dim_tmdsbuf) {
+			(void)queue_try_add_u32(&inst->q_tmds_free, &dim_tmdsbuf);
+			dim_tmdsbuf = NULL;
+		}
+		dim_job_done = 0;
 		return;
 	}
 	while (!queue_try_add_u32(&inst->q_tmds_valid, &dim_tmdsbuf)) {
 		if (dvi_pause_req == 1) {
+			if (dim_tmdsbuf) {
+				(void)queue_try_add_u32(&inst->q_tmds_free, &dim_tmdsbuf);
+				dim_tmdsbuf = NULL;
+			}
+			dim_job_done = 0;
 			return;
 		}
 		tight_loop_contents();
@@ -704,30 +871,99 @@ static void __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t 
 
 /* After FatFS/XIP stalls: pause encode, recycle bright/dim queues, clear late
  * underrun backlog, prefill+start. Caller must pump dvi_poll_dim_encode while
- * waiting (core1 may be blocked on dim_job_done). Returns true if handshake ok.
+ * waiting (core1 may be blocked on dim_job_done). Retries / re-clears late when
+ * sticky. Returns true only if handshake completed and DVI is started.
  */
-bool dvi_sms_recover_after_flash(struct dvi_inst *inst, uint8_t *fb)
+
+/* Core0 last-resort: stop DMA here, recycle, then ask core1 for a clean
+ * pause/resume so prefill+start stays on core1 (dim encode needs core0 poll). */
+static bool dvi_sms_core0_force_restart(struct dvi_inst *inst, uint8_t *fb)
 {
-	if (!inst || !fb) {
-		return false;
+	printf("%s: recover-v2 force (safe-stop + core1 relaunch)\n", __func__);
+	/* Cancel any pause wait; core1 may be stuck inside dvi_stop/prefill/start. */
+	dvi_pause_req = 0;
+	__dmb();
+
+	/* Always stop from core0 with timed abort (must not hang). */
+	if (dvi_is_started(inst)) {
+		dvi_stop(inst);
+	} else {
+		/* started=0 but lanes may still be live after a partial stop — force flag
+		 * so dvi_stop runs its abort path anyway. */
+		inst->dvi_started = true;
+		__dmb();
+		dvi_stop(inst);
 	}
+	dvi_recycle_tmds_buffers(inst);
+	inst->late_scanline_ctr = 0;
+	inst->tmds_buf_release[0] = NULL;
+	inst->tmds_buf_release[1] = NULL;
+	__dmb();
+
+	/* Brief chance for a live core1 to notice cancel and resume itself. */
+	uint32_t t0 = time_us_32();
+	while ((uint32_t)(time_us_32() - t0) < 30000u) {
+		dvi_poll_dim_encode(fb);
+		tight_loop_contents();
+	}
+	if (dvi_is_started(inst) && dvi_pause_req == 0) {
+		printf("%s: recover-v2 core1 self-revived started=1\n", __func__);
+		return true;
+	}
+
+	/* Core1 is parked (typical: stuck in old abort busy-wait or prefill).
+	 * Hard-reset and relaunch encode entry; IRQs re-enabled in core1_main. */
+	printf("%s: recover-v2 multicore_reset_core1 + launch\n", __func__);
+	dvi_pause_req = 0;
+	__dmb();
+	multicore_reset_core1();
+	busy_wait_us(200);
+	/* Queues/spinlocks: recycle again after reset (core1 held no lock in stop). */
+	dvi_recycle_tmds_buffers(inst);
+	inst->late_scanline_ctr = 0;
+	inst->dvi_started = false;
+	__dmb();
+	multicore_launch_core1(core1_encode_reenter);
+
+	t0 = time_us_32();
+	while (!dvi_is_started(inst)) {
+		dvi_poll_dim_encode(fb);
+		if ((uint32_t)(time_us_32() - t0) > 2000000u) {
+			printf("%s: recover-v2 relaunch timeout started=0 req=%lu\n",
+				__func__, (unsigned long)dvi_pause_req);
+			return false;
+		}
+		tight_loop_contents();
+	}
+	for (int i = 0; i < 32; i++) {
+		dvi_poll_dim_encode(fb);
+	}
+	printf("%s: recover-v2 relaunch ok started=1 late=%u\n", __func__,
+		(unsigned)inst->late_scanline_ctr);
+	return true;
+}
+
+/* One pause/recycle/clear-late/prefill/resume cycle. */
+static bool dvi_sms_recover_once(struct dvi_inst *inst, uint8_t *fb)
+{
 	printf("%s: pause encode to clear late=%u\n", __func__,
 		(unsigned)inst->late_scanline_ctr);
 	__dmb();
-	dvi_pause_req = 1;
-	__dmb();
+	/* Late ack from a prior timed-out cycle may already be req==2. */
+	if (dvi_pause_req != 2) {
+		dvi_pause_req = 1;
+		__dmb();
+	}
 
 	uint32_t t0 = time_us_32();
 	while (dvi_pause_req != 2) {
 		dvi_poll_dim_encode(fb);
-		if ((uint32_t)(time_us_32() - t0) > 500000u) {
-			printf("%s: pause ack timeout (req=%lu late=%u) - abort recover\n",
+		if ((uint32_t)(time_us_32() - t0) > 1000000u) {
+			printf("%s: pause ack timeout (req=%lu late=%u started=%d)\n",
 				__func__, (unsigned long)dvi_pause_req,
-				(unsigned)inst->late_scanline_ctr);
-			/* Do not dvi_stop from core0 while core1 may still own DMA. */
-			dvi_pause_req = 0;
-			__dmb();
-			return false;
+				(unsigned)inst->late_scanline_ctr,
+				dvi_is_started(inst) ? 1 : 0);
+			return dvi_sms_core0_force_restart(inst, fb);
 		}
 		tight_loop_contents();
 	}
@@ -742,17 +978,77 @@ bool dvi_sms_recover_after_flash(struct dvi_inst *inst, uint8_t *fb)
 	while (dvi_pause_req != 0) {
 		dvi_poll_dim_encode(fb);
 		if ((uint32_t)(time_us_32() - t0) > 1000000u) {
-			printf("%s: resume timeout (force req=0)\n", __func__);
-			dvi_pause_req = 0;
-			__dmb();
-			break;
+			printf("%s: recover-v2 resume timeout (req=%lu started=%d)\n",
+				__func__, (unsigned long)dvi_pause_req,
+				dvi_is_started(inst) ? 1 : 0);
+			return dvi_sms_core0_force_restart(inst, fb);
 		}
 		tight_loop_contents();
 	}
-	printf("%s: resume done late=%u req=%lu\n", __func__,
+	printf("%s: resume done late=%u req=%lu started=%d\n", __func__,
 		(unsigned)inst->late_scanline_ctr,
+		(unsigned long)dvi_pause_req,
+		dvi_is_started(inst) ? 1 : 0);
+	return dvi_pause_req == 0 && dvi_is_started(inst);
+}
+
+bool dvi_sms_recover_after_flash(struct dvi_inst *inst, uint8_t *fb)
+{
+	if (!inst || !fb) {
+		return false;
+	}
+
+	printf("%s: recover-v2 enter late=%u started=%d req=%lu\n", __func__,
+		(unsigned)inst->late_scanline_ctr,
+		dvi_is_started(inst) ? 1 : 0,
 		(unsigned long)dvi_pause_req);
-	return dvi_pause_req == 0;
+
+	/* Disarm before pause/stop: IRQ strip blit + dma_list_active must not run
+	 * across dvi_stop/start (left DMA pointing at ping after resume). */
+	dvi_sms_underrun_osd_disarm();
+
+	bool ok = dvi_sms_recover_once(inst, fb);
+	if (!ok) {
+		/* Second attempt: intermittent dead HDMI after dump often clears on
+		 * a second pause/resume (same path the next screenshot used to "fix"). */
+		printf("%s: retry recover after failed/timeout cycle\n", __func__);
+		for (int i = 0; i < 8; i++) {
+			dvi_poll_dim_encode(fb);
+		}
+		ok = dvi_sms_recover_once(inst, fb);
+	}
+
+	/* Brief post-resume pump; if late climbed again, one more clear cycle. */
+	for (int i = 0; i < 64; i++) {
+		dvi_poll_dim_encode(fb);
+	}
+	if (ok && inst->late_scanline_ctr != 0) {
+		printf("%s: late=%u after resume - extra clear cycle\n", __func__,
+			(unsigned)inst->late_scanline_ctr);
+		ok = dvi_sms_recover_once(inst, fb);
+		for (int i = 0; i < 32; i++) {
+			dvi_poll_dim_encode(fb);
+		}
+	}
+
+	if (!ok || !dvi_is_started(inst) || dvi_pause_req != 0) {
+		printf("%s: still bad (ok=%d started=%d req=%lu) - last force\n",
+			__func__, ok ? 1 : 0,
+			dvi_is_started(inst) ? 1 : 0,
+			(unsigned long)dvi_pause_req);
+		ok = dvi_sms_core0_force_restart(inst, fb);
+	}
+
+	/* Do not report ok unless DVI is actually started with a clear handshake.
+	 * Clearing req while started=1 (old hard nudge) left a dead screen. */
+	ok = ok && dvi_is_started(inst) && (dvi_pause_req == 0);
+
+	printf("%s: done ok=%d late=%u req=%lu started=%d\n", __func__,
+		ok ? 1 : 0,
+		(unsigned)inst->late_scanline_ctr,
+		(unsigned long)dvi_pause_req,
+		dvi_is_started(inst) ? 1 : 0);
+	return ok;
 }
 
 void dvi_sms_prefill(struct dvi_inst *inst, uint8_t *fb, uint n_lines)
@@ -780,28 +1076,51 @@ void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_sms)(struct dvi_inst *inst, uint8
 	while (1) {
 		/* Pause as soon as core0 asks -- do not wait for y==0 if we were blocked mid-frame. */
 		if (dvi_pause_req == 1) {
+			/* Ack FIRST so core0 cannot time out while dvi_stop/printf (XIP) runs.
+			 * (dvi_stop previously hung via dma_channel_abort(mask); req stayed 1.) */
+			dvi_pause_req = 2;
+			__dmb();
 			printf("%s: pause ack stop (req 1->2)\n", __func__);
 			dvi_stop(inst);
 			dvi_recycle_tmds_buffers(inst);
 			/* DMA stopped: safe to drop late backlog so resume is not sticky-red. */
 			inst->late_scanline_ctr = 0;
 			__dmb();
-			dvi_pause_req = 2;
-			__dmb();
-			while (dvi_pause_req != 3) {
+			/* Wait only while still stopped. req!=2 means resume (3) or abort (0/1).
+			 * Old while(req!=3) parked forever if core0 forced req=0 after a timeout. */
+			while (dvi_pause_req == 2) {
 				tight_loop_contents();
+			}
+			if (dvi_pause_req != 3) {
+				printf("%s: pause cancelled (req=%lu) - reclaim+restart\n",
+					__func__, (unsigned long)dvi_pause_req);
+				dvi_recycle_tmds_buffers(inst);
+				inst->late_scanline_ctr = 0;
+				if (!dvi_is_started(inst)) {
+					dvi_sms_prefill(inst, curr_framebuffer, 3);
+					dvi_sms_start(inst);
+				}
+				hpd_lost = 0;
+				__dmb();
+				y = 3;
+				/* req==1: top-of-loop re-enters pause for a fresh recover. */
+				continue;
 			}
 			printf("%s: pause resume (req 3) prefill+start\n", __func__);
 			dvi_sms_prefill(inst, curr_framebuffer, 3);
 			dvi_sms_start(inst);
+			/* Drop any late that arrived during the stop window before start. */
+			inst->late_scanline_ctr = 0;
+			/* dvi_stop can glitch HPD; do not count those frames toward exit. */
+			hpd_lost = 0;
 			__dmb();
 			dvi_pause_req = 0;
 			__dmb();
-			printf("%s: pause clear (req=0)\n", __func__);
+			printf("%s: pause clear (req=0) started=%d\n", __func__,
+				dvi_is_started(inst) ? 1 : 0);
 			y = 3;
 			continue;
 		}
-
 		uint8_t *line = curr_framebuffer +
 			(uint32_t)y * (uint32_t)pixels_in_scanline;
 		const uint8_t *pix_next = ((uint32_t)y + 1u < (uint32_t)src_lines)

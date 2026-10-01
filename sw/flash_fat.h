@@ -7,10 +7,10 @@
 extern "C" {
 #endif
 
-// Low flash reserved for firmware (+ config sector). FatFS starts here.
+// Bytes before FatFS LBA 0 (firmware + spare). See layout comment in flash_fat.c.
 uint32_t flash_fat_firmware_reserve(void);
 
-// Runtime flash size via JEDEC RDID (0x9F). Fallback 2 MiB.
+// Runtime flash size via JEDEC RDID (0x9F), capped at PICO_FLASH_SIZE_BYTES.
 uint32_t flash_fat_detect_size(void);
 
 // Absolute flash offset of LBA 0 (erase-aligned, == firmware reserve).
@@ -29,7 +29,7 @@ int flash_fat_write(uint32_t lba, const uint8_t *buf, uint32_t count);
 bool flash_fat_mount(bool writable);
 void flash_fat_unmount(void);
 
-// If mount fails, f_mkfs then remount writable (for MSC / first use).
+// Mount or f_mkfs when missing/mismatched BPB (capacity growth forces reformat).
 bool flash_fat_ensure_formatted(void);
 
 // RO / RW gate used by disk_write.

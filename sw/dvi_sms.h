@@ -48,6 +48,14 @@ void dvi_set_spd_info_frame(struct dvi_inst *inst, const char *vendor, const cha
 /* Late-scanline colour. Non-zero = full, zero = black per channel.
  * Default is red. dma_list_error points at the words this rewrites. */
 void dvi_set_underrun_rgb(uint8_t r, uint8_t g, uint8_t b);
+
+/* Dump underrun OSD: precomputed Saving... TMDS strips on red.
+ * Armed while screenshot FatFS runs so late lines still show text over red.
+ * dvi_sms_underrun_osd_tmds() is IRQ-safe (RAM); NULL => solid empty_scanline_tmds. */
+void dvi_sms_underrun_osd_arm(void);
+void dvi_sms_underrun_osd_disarm(void);
+const uint32_t *dvi_sms_underrun_osd_tmds(uint v_ctr);
+
 bool dvi_sms_extra_data_packet(struct dvi_inst *inst, data_packet_t *packet);
 
 #ifdef __cplusplus

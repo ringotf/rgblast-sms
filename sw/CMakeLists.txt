@@ -25,6 +25,10 @@ set(CMAKE_CXX_STANDARD 17)
 
 set(PICO_BOARD pico CACHE STRING "Board type")
 
+# Real chip is 16 MiB (JEDEC dens 0x18). Override pico board default 2 MiB so
+# linker FLASH LENGTH and flash_range_* limits match (same as pico_gg_cart).
+set(PICO_FLASH_SIZE_BYTES "16777216")
+
 # Pull in Raspberry Pi Pico SDK (must be before project)
 include(pico_sdk_import.cmake)
 
@@ -53,14 +57,13 @@ pico_sdk_init()
 
 # Add executable. Default name is the project name, version 0.1
 
-# Firmware must stay under 1 MiB (0x100000): FatFS owns the rest of flash.
-# Config lives in the last 4 KiB of that reserve (FLASH_CONFIG_OFFSET).
+# Flash: 16 MiB chip. Firmware/legacy config in low 1 MiB; FatFS @ 0x600000
+# (~10 MiB MSC). See flash_fat.c layout comment. FLASH_CONFIG_OFFSET @ 0xFF000.
 set(COMMON_SOURCES 
     main.c
     osd_menu.c
     dvi_sms.c
     boot_logo.c
-    screenshot.c
     petscii_font.c
     usb_descriptors.c
     usb_mode.c
@@ -71,29 +74,31 @@ set(COMMON_SOURCES
     third_party/fatfs/ffunicode.c
 )
 
-# pngle/miniz stay in flash (XIP): the app is copy_to_ram for DVI timing, but
-# the PNG decoder only runs at boot and must not consume SRAM .text. Built as
-# an OBJECT lib with -fno-function/data-sections (override SDK), then objcopy
-# renames .text→.flashtext and .rodata→.flashdata.pngle (see memmap_copy_to_ram.ld).
+# Cold-path TUs stay in flash (XIP): app is copy_to_ram for DVI timing, but
+# boot PNG decode + OSD screenshot encoder must not eat SRAM .text/.rodata.
+# Built as OBJECT lib; objcopy renames every .text*/.rodata* → .flashtext /
+# .flashdata.pngle (see memmap_copy_to_ram.ld). rename script also drops
+# pico_stdlib OBJECT pollution from PRIVATE link.
 set(PNGLE_XIP_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/third_party/pngle/pngle.c
     ${CMAKE_CURRENT_LIST_DIR}/third_party/pngle/miniz.c
+    ${CMAKE_CURRENT_LIST_DIR}/screenshot.c
 )
 add_library(pngle_xip OBJECT ${PNGLE_XIP_SOURCES})
 target_include_directories(pngle_xip PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/third_party/pngle
+    ${CMAKE_CURRENT_LIST_DIR}/third_party/fatfs
+    ${CMAKE_CURRENT_LIST_DIR}/libdvi
     ${CMAKE_CURRENT_LIST_DIR}
 )
 target_compile_definitions(pngle_xip PRIVATE PNGLE_NO_GAMMA_CORRECTION=1)
-# Override pico-sdk INTERFACE -ffunction-sections/-fdata-sections so each TU
-# has a single .text/.rodata that objcopy can rename cleanly.
+# Prefer one .text/.rodata per TU; rename script still catches .text.* if SDK
+# INTERFACE re-adds -ffunction-sections.
 target_compile_options(pngle_xip PRIVATE
     -fno-function-sections
     -fno-data-sections
 )
-# Remap pngle.c calloc/free to boot_logo bump arena (not miniz.c).
-# Use COMPILE_FLAGS (single string) — Windows/CMake eats semicolons in list forms.
-# Pull RP2040 compile flags / defs from the SDK without linking into the apps.
+# Pull RP2040 compile flags / defs from the SDK (OBJECT pollution filtered later).
 target_link_libraries(pngle_xip PRIVATE pico_stdlib)
 
 if(NOT CMAKE_OBJCOPY)
@@ -104,11 +109,13 @@ set(PNGLE_XIP_OUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/pngle_xip_flash)
 set(PNGLE_XIP_FLASH_OBJECTS
     ${PNGLE_XIP_OUT_DIR}/pngle.o
     ${PNGLE_XIP_OUT_DIR}/miniz.o
+    ${PNGLE_XIP_OUT_DIR}/screenshot.o
 )
-# Use | not ; — Windows/CMake eats semicolons in -DOBJECTS=a;b so miniz.o never appeared.
 file(GENERATE
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/pngle_xip_objects.txt
-    CONTENT "$<JOIN:$<TARGET_OBJECTS:pngle_xip>,\n>\n"
+    CONTENT "$<JOIN:$<TARGET_OBJECTS:pngle_xip>,
+>
+"
 )
 add_custom_command(
     OUTPUT ${PNGLE_XIP_FLASH_OBJECTS} ${PNGLE_XIP_OUT_DIR}/stamp
@@ -117,6 +124,7 @@ add_custom_command(
         "-DOBJCOPY=${CMAKE_OBJCOPY}"
         "-DOUT_DIR=${PNGLE_XIP_OUT_DIR}"
         "-DOBJECTS_FILE=${CMAKE_CURRENT_BINARY_DIR}/pngle_xip_objects.txt"
+        "-DSTEMS=pngle|miniz|screenshot"
         -P ${CMAKE_CURRENT_LIST_DIR}/cmake/rename_to_flashtext.cmake
     DEPENDS
         pngle_xip
@@ -126,7 +134,7 @@ add_custom_command(
         ${PNGLE_XIP_SOURCES}
     COMMAND_EXPAND_LISTS
     VERBATIM
-    COMMENT "Renaming pngle/miniz sections to .flashtext/.flashdata.pngle"
+    COMMENT "Renaming pngle/miniz/screenshot sections to .flashtext/.flashdata.pngle"
 )
 add_custom_target(pngle_xip_flash DEPENDS ${PNGLE_XIP_FLASH_OBJECTS} pngle_xip)
     

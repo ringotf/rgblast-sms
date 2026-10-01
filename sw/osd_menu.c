@@ -450,10 +450,11 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 		}
 	} else if (b1_pressed && (menu_item == MENU_IDX_SHOT_6BIT
 		|| menu_item == MENU_IDX_SHOT_24BIT)) {
-		/* A/B1: hide overlays, wait complete frames, freeze, BMP, always thaw.
-		 * FatFS erase IRQ-masks core0 for tens of ms -> TMDS underrun. screenshot
-		 * forces black underrun + keepalive pumps, then hard-recovers encode queues.
-		 * Arm post-shot black hold so red is not restored until late==0. */
+		/* A/B1: hide menu, wait complete frames, freeze, show "Saving Screenshot..."
+		 * on OSD (menu_badge + menu_osd_active), FatFS write, always thaw.
+		 * Underrun during dump is RED (not black) so late TMDS lines prove DVI
+		 * alive; badge stays composited on lines that still encode. Do not arm
+		 * post-shot black hold - that wiped OSD and looked like dead HDMI. */
 		screenshot_expand_t expand = (menu_item == MENU_IDX_SHOT_6BIT)
 			? SCREENSHOT_EXPAND_SHIFT6 : SCREENSHOT_EXPAND_REPLICATE;
 		bool frozen = false;
@@ -461,10 +462,9 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 		char shot_name[13];
 		shot_name[0] = 0;
 
-		/* Own underrun colour for the dump (black); cancel any prior timed restore. */
+		/* Cancel any prior timed underrun restore; keep live picture for frame waits. */
 		osd_ur_mask_until = 0;
 		osd_ur_mask_frames = 0;
-		dvi_set_underrun_rgb(0, 0, 0);
 		status_osd_hide();
 		boot_logo_active = false;
 		__dmb();
@@ -476,15 +476,35 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 			frozen = true;
 			__dmb();
 
+			/* Paint status into OSD overlay and keep menu_osd_active through FatFS
+			 * so bright/dim encode still composites menu_badge (not wiped by a
+			 * black empty_scanline_tmds mask). */
+			status_osd_show_status("Saving Screenshot...");
+			/* RED underrun for missed lines during dump (debug alive vs dead). */
+			dvi_set_underrun_rgb(1, 0, 0);
+			/* Precompute Saving... TMDS strips so underrun lines keep text over red. */
+			dvi_sms_underrun_osd_arm();
+			__dmb();
+			/* Hold ~3 frames (~100 ms @60 Hz) with pumps so badge is on-screen
+			 * before the IRQ-masked erase storm. 16 dim polls alone was not
+			 * enough for a visible "Saving Screenshot..." frame. */
+			{
+				uint32_t t_osd = time_us_32();
+				while ((uint32_t)(time_us_32() - t_osd) < 100000u) {
+					dvi_poll_dim_encode(IMAGE_DATA);
+				}
+			}
+
 			uint32_t nz = 0;
 			for (uint32_t i = 0; i < (uint32_t)IMAGE_SIZE_BYTES; i += 16u) {
 				if (IMAGE_DATA[i]) {
 					nz++;
 				}
 			}
-			printf("%s: FB nonzero~~%lu (stride16), pix0=%02x expand=%s\n", __func__,
+			printf("%s: FB nonzero~~%lu (stride16), pix0=%02x expand=%s osd=%d\n", __func__,
 				(unsigned long)nz, (unsigned)IMAGE_DATA[0],
-				(expand == SCREENSHOT_EXPAND_SHIFT6) ? "shift6" : "replicate");
+				(expand == SCREENSHOT_EXPAND_SHIFT6) ? "shift6" : "replicate",
+				status_osd_menu_is_active() ? 1 : 0);
 
 			shot_ok = screenshot_write_bmp(IMAGE_DATA,
 				(uint16_t)sms_pixel_width, (uint16_t)sms_pixel_height,
@@ -492,18 +512,55 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 		} else {
 			printf("%s: screenshot aborted (no fresh frame)\n", __func__);
 		}
+
+		/* Drop status OSD + underrun strip before thaw/recover so reopen owns the badge.
+		 * (recover_after_flash also disarms; explicit disarm keeps order clear.) */
+		dvi_sms_underrun_osd_disarm();
+		status_osd_hide();
+		__dmb();
+
 		/* Always thaw even if FatFS failed - otherwise capture stays off. */
 		if (frozen) {
 			capture_thaw_fb();
+			/* Dump path already ran recover_after_flash. A second pause/stop here
+			 * was the death spiral (stop busy-hang -> force leaves core1 dead).
+			 * Only re-pause when HDMI is actually sick after thaw. */
+			extern struct dvi_inst dvi0;
+			for (int i = 0; i < 16; i++) {
+				dvi_poll_dim_encode(IMAGE_DATA);
+			}
+			if (!dvi_is_started(&dvi0) || dvi_pause_req != 0 ||
+			    dvi0.late_scanline_ctr != 0) {
+				printf("%s: post-thaw recover-v2 (started=%d late=%u req=%lu)\n",
+					__func__, dvi_is_started(&dvi0) ? 1 : 0,
+					(unsigned)dvi0.late_scanline_ctr,
+					(unsigned long)dvi_pause_req);
+				bool rec = dvi_sms_recover_after_flash(&dvi0, IMAGE_DATA);
+				if (!rec) {
+					printf("%s: post-thaw recover failed - retry\n", __func__);
+					for (int i = 0; i < 8; i++) {
+						dvi_poll_dim_encode(IMAGE_DATA);
+					}
+					(void)dvi_sms_recover_after_flash(&dvi0, IMAGE_DATA);
+				}
+			} else {
+				printf("%s: post-thaw skip pause (healthy started=1 late=0)\n",
+					__func__);
+			}
+			for (int i = 0; i < 32; i++) {
+				dvi_poll_dim_encode(IMAGE_DATA);
+			}
+			(void)capture_wait_fresh_frame(120000u);
 		}
 		if (shot_ok) {
 			printf("%s: screenshot ok -> %s\n", __func__, shot_name);
 		} else {
 			printf("%s: screenshot failed\n", __func__);
 		}
-		/* Hold black until encode is healthy, then restore red (same as post-save). */
-		osd_menu_ur_mask_settle_after_save();
-		osd_menu_ur_mask_black_frames(POST_SAVE_BLACK_HOLD_FRAMES);
+		/* Restore red underrun; do NOT black-hold (that blocked OSD + stuck black). */
+		osd_ur_mask_until = 0;
+		osd_ur_mask_frames = 0;
+		dvi_set_underrun_rgb(1, 0, 0);
 		/* Reopen menu on same Screenshot row. */
 		menu_osd_open_rebuild = begin_menu_item(
 			menu_item, menu_pending_scanline, menu_pending_intensity, menu_pending_ntsc);

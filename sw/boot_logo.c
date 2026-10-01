@@ -777,3 +777,23 @@ void status_osd_hide(void)
 	__dmb();
 }
 
+void status_osd_show_status(const char *text)
+{
+	/* Reuse menu_badge for a temporary status line (e.g. Saving Screenshot...).
+	 * No ^ nav prefix. Cancel any staged open; paint plate+glyphs; publish now.
+	 * Mid-active publish can tear one badge frame - acceptable for dump feedback. */
+	char buf[BOOT_LOGO_NCHARS + 1];
+	status_osd_copy_clipped(buf, text, BOOT_LOGO_NCHARS);
+	menu_osd_open_phase = MENU_OSD_OPEN_IDLE;
+	status_osd_ensure_menu_plate();
+	logo_bind(&menu_badge[0][0], BOOT_LOGO_BADGE_W, BOOT_LOGO_BADGE_H);
+	status_osd_fill_text_cells(menu_badge, 0, BOOT_LOGO_NCHARS);
+	logo_draw_string(BOOT_LOGO_PAD_X, BOOT_LOGO_PAD_Y, buf, PIX6_WHITE);
+	memcpy(menu_osd_last, buf, sizeof(menu_osd_last));
+	menu_badge_ready = true;
+	logo_bind_splash();
+	menu_osd_active = true;
+	__dmb();
+}
+
+

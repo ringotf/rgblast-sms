@@ -11,12 +11,21 @@
 #include "diskio.h"
 #include "flash_fat.h"
 
-#define FLASH_FAT_RESERVE   0x100000u
+/*
+ * Flash layout on a 16 MiB chip (PICO_FLASH_SIZE_BYTES = 0x1000000):
+ *   [0x000000, 0x100000)  firmware (+ legacy config sector @ 0xFF000)
+ *   [0x100000, 0x600000)  reserved spare / buffers (not FatFS)
+ *   [0x600000, 0x1000000) FatFS / USB MSC ~10 MiB usable
+ *
+ * FLASH_FAT_RESERVE is the absolute flash offset of LBA 0. Cap all sizes at
+ * PICO_FLASH_SIZE_BYTES (linker + flash_range_* hard_assert limit).
+ */
+#define FLASH_FAT_RESERVE   0x600000u /* 6 MiB -> ~10 MiB FAT on 16 MiB */
 #define FLASH_FAT_SECTOR    512u
 #define FLASH_ERASE_SIZE    4096u
 
 #ifndef PICO_FLASH_SIZE_BYTES
-#define PICO_FLASH_SIZE_BYTES (2u * 1024u * 1024u)
+#define PICO_FLASH_SIZE_BYTES (16u * 1024u * 1024u)
 #endif
 
 static uint32_t s_flash_size;
@@ -149,6 +158,8 @@ uint32_t flash_fat_detect_size(void)
 		return s_flash_size;
 	}
 
+	/* JEDEC RDID (0x9F) - same path as pico_gg_cart flash_map: capacity byte
+	 * dens means size = 2^dens bytes (0x15=2MiB … 0x18=16MiB). */
 	uint8_t tx[4] = { 0x9F, 0, 0, 0 };
 	uint8_t rx[4] = { 0 };
 
@@ -158,22 +169,16 @@ uint32_t flash_fat_detect_size(void)
 
 	uint8_t dens = rx[3];
 	uint32_t size = 0;
-	// JEDEC density: 0x15=2MB ... 0x18=16MB (also 1<<dens when 10..26).
-	switch (dens) {
-	case 0x15: size = 2u * 1024u * 1024u; break;
-	case 0x16: size = 4u * 1024u * 1024u; break;
-	case 0x17: size = 8u * 1024u * 1024u; break;
-	case 0x18: size = 16u * 1024u * 1024u; break;
-	default:
-		if (dens >= 10 && dens <= 26) {
-			size = 1u << dens;
-		}
-		break;
+	if (dens >= 10 && dens <= 26) {
+		size = 1u << dens;
 	}
-	if (size < FLASH_FAT_RESERVE + FLASH_ERASE_SIZE) {
-		size = 2u * 1024u * 1024u; // fallback
+	if (size == 0) {
+		size = (uint32_t)PICO_FLASH_SIZE_BYTES;
+		printf("flash_fat.c:%d JEDEC dens=0x%02x invalid (mfr=0x%02x type=0x%02x) - fallback 0x%lx\n",
+			__LINE__, (unsigned)dens, (unsigned)rx[1], (unsigned)rx[2],
+			(unsigned long)size);
 	}
-	/* Cap to board/SDK limit: flash_range_* hard_asserts past this. */
+	/* Cap to board/SDK/linker limit: flash_range_* hard_asserts past this. */
 	if (size > (uint32_t)PICO_FLASH_SIZE_BYTES) {
 		printf("flash_fat.c:%d JEDEC size 0x%lx > PICO_FLASH_SIZE 0x%x (dens=0x%02x) - capping\n",
 			__LINE__, (unsigned long)size, (unsigned)PICO_FLASH_SIZE_BYTES,
@@ -182,9 +187,22 @@ uint32_t flash_fat_detect_size(void)
 	}
 	s_flash_size = size;
 
+	if (size <= FLASH_FAT_RESERVE) {
+		printf("flash_fat.c:%d chip 0x%lx too small for FAT reserve 0x%x - no MSC\n",
+			__LINE__, (unsigned long)size, (unsigned)FLASH_FAT_RESERVE);
+		s_sector_count = 0;
+		return s_flash_size;
+	}
+
 	uint32_t usable = size - FLASH_FAT_RESERVE;
 	usable &= ~(FLASH_ERASE_SIZE - 1u);
 	s_sector_count = usable / FLASH_FAT_SECTOR;
+	printf("flash_fat: JEDEC dens=0x%02x chip=%luKiB FAT@0x%x sectors=%lu (~%luKiB)\n",
+		(unsigned)dens,
+		(unsigned long)(size / 1024u),
+		(unsigned)FLASH_FAT_RESERVE,
+		(unsigned long)s_sector_count,
+		(unsigned long)(usable / 1024u));
 	return s_flash_size;
 }
 
@@ -304,9 +322,11 @@ int flash_fat_write(uint32_t lba, const uint8_t *buf, uint32_t count)
 	return 0;
 }
 
-/* If an older build mkfs'd against uncapped JEDEC size, BPB may claim more
- * sectors than PICO_FLASH_SIZE allows. Detect and force remount/mkfs. */
-static bool fat_bpb_fits_volume(void)
+/* Soft-fail BPB vs current volume size:
+ *  - tot > nsec: older uncapped JEDEC mkfs (would touch past flash) -> remake
+ *  - tot < nsec: capacity grew (e.g. 1 MiB -> 10 MiB); FAT does not auto-expand -> remake
+ * Exact match required so ensure_formatted can reformat on mismatch. */
+static bool fat_bpb_matches_volume(void)
 {
 	uint8_t bpb[FLASH_FAT_SECTOR];
 	if (flash_fat_read(0, bpb, 1) != 0) {
@@ -317,8 +337,16 @@ static bool fat_bpb_fits_volume(void)
 		((uint32_t)bpb[34] << 16) | ((uint32_t)bpb[35] << 24);
 	uint32_t tot = tot16 ? tot16 : tot32;
 	uint32_t nsec = flash_fat_sector_count();
+	if (tot == 0u || nsec == 0u) {
+		return false;
+	}
 	if (tot > nsec) {
 		printf("flash_fat.c:%d BPB tot_sec=%lu > nsec=%lu (oversized FS) - need mkfs\n",
+			__LINE__, (unsigned long)tot, (unsigned long)nsec);
+		return false;
+	}
+	if (tot < nsec) {
+		printf("flash_fat.c:%d BPB tot_sec=%lu < nsec=%lu (capacity grew; FAT does not auto-expand) - need mkfs\n",
 			__LINE__, (unsigned long)tot, (unsigned long)nsec);
 		return false;
 	}
@@ -331,7 +359,7 @@ bool flash_fat_mount(bool writable)
 	s_writable = writable;
 	FRESULT fr = f_mount(&s_fs, "0:", 1);
 	s_mounted = (fr == FR_OK);
-	if (s_mounted && !fat_bpb_fits_volume()) {
+	if (s_mounted && !fat_bpb_matches_volume()) {
 		f_mount(NULL, "0:", 0);
 		s_mounted = false;
 		return false;
@@ -352,11 +380,24 @@ bool flash_fat_ensure_formatted(void)
 	flash_fat_detect_size();
 	s_writable = true;
 
+	if (flash_fat_sector_count() == 0u) {
+		printf("%s: no FatFS region (chip too small?)\n", __func__);
+		return false;
+	}
+
 	if (flash_fat_mount(true)) {
 		return true;
 	}
 
+	/* Mount failed or BPB size mismatch (undersized after capacity growth,
+	 * or oversized past PICO_FLASH). Existing FAT is not expanded in place. */
 	flash_fat_unmount();
+
+	printf("%s: WARNING - reformatting FatFS @0x%x (~%lu KiB). "
+		"Existing volume data is not preserved / does not auto-expand.\n",
+		__func__,
+		(unsigned)FLASH_FAT_RESERVE,
+		(unsigned long)((flash_fat_sector_count() * FLASH_FAT_SECTOR) / 1024u));
 
 	uint8_t work[FF_MAX_SS];
 	MKFS_PARM opt = {

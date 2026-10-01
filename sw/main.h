@@ -52,7 +52,7 @@ extern volatile uint16_t sms_v_lines_to_skip;
 
 
 // ADC stereo audio capture (video refs no longer use ADC).
-// Left is wired. Right pin assignment TBD — leave AUDIO_RIGHT_PIN_VALID 0 until confirmed.
+// Left is wired. Right pin assignment TBD â€” leave AUDIO_RIGHT_PIN_VALID 0 until confirmed.
 #define sms_audio_pin 29 //28 //SWAPPED TO TEST NOISE
 #define AUDIO_ADC_LEFT_INPUT 3 //2 //SWAPPED TO TEST NOISE
 
@@ -99,9 +99,11 @@ extern Config current_config;
 
 //extern const uint8_t __flash_config_start[];
 
-// Flash map inside the 1 MiB firmware reserve (FatFS starts at 0x100000, untouched).
-// The boot logo is decoded into RAM each boot; nothing is programmed for it.
-//   [FLASH_CONFIG_OFFSET, 0x100000)  reserved (legacy binary config unused; txt-only now)
+// Flash map (16 MiB chip; FatFS/MSC ~10 MiB @ 0x600000 - see flash_fat.c):
+//   [0, 0x100000)           firmware; boot logo is RAM-only each boot
+//   [FLASH_CONFIG_OFFSET, 0x100000)  reserved (legacy binary config unused; txt-only)
+//   [0x100000, 0x600000)    spare / buffers (not FatFS)
+//   [0x600000, 0x1000000)   FatFS / USB MSC
 #define FLASH_CONFIG_OFFSET (0x100000u - 4096u) /* 0xFF000 */
 
 //#define FLASH_CONFIG_OFFSET ((uint32_t)__flash_config_start - XIP_BASE)
@@ -143,3 +145,5 @@ void reapply_csync_from_config(void);
 extern volatile bool scanline_cfg_dirty;
 extern uint32_t scanline_cfg_dirty_at;
 
+
+void core1_encode_reenter(void);
