@@ -517,23 +517,43 @@ void boot_logo_init(uint32_t seconds)
 	status_osd_ensure_menu_plate();
 }
 
-void __not_in_flash_func(boot_logo_composite_scanline)(uint8_t *dst, uint16_t vis_y, uint16_t width)
+void __not_in_flash_func(boot_logo_poll_deadline)(void)
 {
-	if (!boot_logo_active) return;
+	if (!boot_logo_active) {
+		return;
+	}
 	if (boot_logo_deadline_us == 0) {
 		boot_logo_deadline_us = time_us_32() + boot_logo_hold_us;
 	} else if ((int32_t)(time_us_32() - boot_logo_deadline_us) >= 0) {
 		boot_logo_active = false;
-		return;
 	}
+}
+
+const uint8_t *__not_in_flash_func(boot_logo_row)(uint16_t row, uint16_t *out_w)
+{
+	if (row >= boot_logo_h) {
+		return NULL;
+	}
+	if (out_w) {
+		*out_w = boot_logo_w;
+	}
+	return boot_logo_ram + (size_t)row * (size_t)boot_logo_w;
+}
+
+void __not_in_flash_func(boot_logo_composite_scanline)(uint8_t *dst, uint16_t vis_y, uint16_t width)
+{
+	/* RGB222 overlay for Off (identity encode) and non-Off bright (RGB332 LUT). */
+	boot_logo_poll_deadline();
+	if (!boot_logo_active) return;
 	if (vis_y < BOOT_LOGO_MARGIN_Y) return;
 	uint16_t row = (uint16_t)(vis_y - BOOT_LOGO_MARGIN_Y);
-	if (row >= boot_logo_h) return;
+	uint16_t lw;
+	const uint8_t *src = boot_logo_row(row, &lw);
+	if (!src) return;
 	const uint16_t x0 = BOOT_LOGO_MARGIN_X;
 	if (x0 >= width) return;
-	uint16_t n = boot_logo_w;
+	uint16_t n = lw;
 	if ((uint16_t)(x0 + n) > width) n = (uint16_t)(width - x0);
-	const uint8_t *src = boot_logo_ram + (size_t)row * (size_t)boot_logo_w;
 	uint8_t *out = dst + x0;
 	for (uint16_t x = 0; x < n; x++) {
 		uint8_t p = src[x];

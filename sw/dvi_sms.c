@@ -4,6 +4,7 @@
 #include "hardware/gpio.h"
 #include "hardware/sync.h"
 #include "pico/platform.h"
+#include "pico/time.h"
 
 #include "dvi_sms.h"
 #include "libdvi/tmds_encode.h"
@@ -14,13 +15,14 @@
 /* aligned(8): RGB332 expand uses an 8-pixel loop only when the source is 8-aligned. */
 static uint8_t empty_scanline[320] __attribute__((aligned(8)));
 /* Line scratch only (full 16-bit FB overflows RAM). Dim modes (Solid..Blend) use
- * encode_line16 (RGB565) on core0. Bright uses RGB222->RGB332 LUT then 8bpp encode.
+ * encode_line16 (RGB565) on core0. Non-Off bright uses RGB222->RGB332 LUT then 8bpp.
+ * Off (bright+dim) uses RGB222 identity -> TMDS symbol LUT.
  */
 static uint16_t encode_line16[320] __attribute__((aligned(4)));
-/* Bright: RGB222 -> RGB332 scratch (keeps FB as RGB222). Dim Off reuses encode_line16
- * as uint8 scratch (non-Off dim modes use encode_line16 as uint16; never concurrent). */
+/* Non-Off bright: RGB222 -> RGB332 scratch. Off dim: RGB222 logo/OSD composite scratch
+ * before identity encode (bright Off uses empty_scanline). Non-Off dim: unused. */
 static uint8_t encode_line8[320] __attribute__((aligned(8)));
-/* RGB222 index -> RGB332 byte for bright 8bpp encode (spare low bits of R/G for grades). */
+/* RGB222 index -> RGB332 byte for non-Off bright 8bpp encode. */
 static uint8_t bright_rgb332_lut[64];
 /* All 16bpp dim LUT modes: RGB222 index -> uint16 RGB565 (R[15:11] G[10:5] B[4:0]).
  * RGB565 Dim/Luma scale in 5/6/5. Same pack/encode path. */
@@ -28,11 +30,13 @@ static uint16_t scanline_lut16_off[64]; /* full-bright RGB565 fallback */
 /* Single intensity-dependent dim LUT (RGB565 Dim/Luma). Content rebuilt for active mode. */
 static uint16_t scanline_lut_dim[64];
 static uint scanline_lut_dim_mode = (uint)SCANLINE_RGB565_DIM; /* which mode scanline_lut_dim currently holds */
-/* Blend: lut[cur][next] RGB565. Row stride is 128 bytes, so the fill is
- * scale-and-add rather than pack-with-OR. 64*64 uint16 = 8 KiB.
+/* Blend: 4x4 per-channel tables (not 64x64 RGB565). Reclaims 8 KiB BSS so
+ * FatFS sector scratch + DVI_N_TMDS_BUFFERS=6 still fit after screenshot .text.
  * Intensity lerps expanded RGB565 from the current pixel (0)
  * to a 50/50 mix with the next line (100). */
-static uint16_t scanline_blend_lut[64][64];
+static uint8_t blend_rr[4][4];
+static uint8_t blend_gg[4][4];
+static uint8_t blend_bb[4][4];
 /* Solid: flat RGB565; intensity=effect (100% black .. 0% white). */
 static uint16_t rgb565_scanline_flat;
 static uint scanline_intensity_pct = 50u; /* 0..100 in 10% steps; default matches old hard 50% */
@@ -75,10 +79,55 @@ void dvi_set_underrun_rgb(uint8_t r, uint8_t g, uint8_t b)
 }
 #endif
 
-/* Bright: LUT RGB222->RGB332 then DVI_8BPP encode.
+/* Off-mode identity: 2-bit channel -> 8-bit bit-replicate then TMDS table.
+ * 00->0x00, 01->0x55, 10->0xAA, 11->0xFF. tmds_table is 6-bit (level~idx<<2),
+ * so symbols are tmds_table[v>>2]. Matches DVI_TMDS_SYM_BLACK / _FULL endpoints.
+ */
+/* 8-bit identity ramp (bit-replicate): used as the semantic source for the
+ * TMDS symbol LUT below (tmds_table[v >> 2] with DVI_SYMBOLS_PER_WORD==2). */
+#define RGB222_IDENTITY8_0 0x00u
+#define RGB222_IDENTITY8_1 0x55u
+#define RGB222_IDENTITY8_2 0xAAu
+#define RGB222_IDENTITY8_3 0xFFu
+#if DVI_SYMBOLS_PER_WORD == 2
+static const uint32_t tmds_sym_identity[4] = {
+	0x7fd00u, /* RGB222_IDENTITY8_0 -> tmds_table[0x00>>2] */
+	0x4cdccu, /* RGB222_IDENTITY8_1 -> tmds_table[0x55>>2] */
+	0x59d98u, /* RGB222_IDENTITY8_2 -> tmds_table[0xAA>>2] */
+	0xbfa01u, /* RGB222_IDENTITY8_3 -> tmds_table[0xFF>>2] == DVI_TMDS_SYM_FULL */
+};
+_Static_assert(RGB222_IDENTITY8_0 == 0x00u && RGB222_IDENTITY8_3 == 0xFFu, "identity endpoints");
+#endif
+
+/* Off (bright+dim): RGB222 pixel -> per-channel identity TMDS symbols.
+ * One FB pixel -> one symbol word (pair) when DVI_SYMBOLS_PER_WORD==2.
+ * force_inline: body lands in caller's RAM section (queue_line / poll_dim).
+ */
+static __force_inline void dvi_tmds_encode_rgb222_identity(uint32_t *tmdsbuf, uint pixwidth, const uint8_t *pix)
+{
+#if DVI_SYMBOLS_PER_WORD == 2
+	uint words_per_channel = pixwidth / DVI_SYMBOLS_PER_WORD;
+	uint32_t *dst_b = tmdsbuf;
+	uint32_t *dst_g = tmdsbuf + words_per_channel;
+	uint32_t *dst_r = tmdsbuf + 2u * words_per_channel;
+	const uint8_t *p = pix;
+	const uint8_t *end = pix + (uint)pixels_in_scanline;
+	do {
+		uint v = *p++;
+		*dst_b++ = tmds_sym_identity[v & 3u];
+		*dst_g++ = tmds_sym_identity[(v >> 2) & 3u];
+		*dst_r++ = tmds_sym_identity[(v >> 4) & 3u];
+	} while (p != end);
+#else
+	(void)tmdsbuf; (void)pixwidth; (void)pix;
+#endif
+}
+
+/* Non-Off bright: LUT RGB222->RGB332 then DVI_8BPP encode.
  * R/G: 2-bit channels expanded by bit replication into 3-bit RGB332 fields
  * (00->000, 01->010, 10->100, 11->111) => indices 0,2,4,7. B stays 2-bit
  * (DVI_8BPP_BLUE has no 3rd bit). Pack: (map[r]<<5)|(map[g]<<2)|b.
+ * Kept so Dim/Luma bright lines share the same expand base as RGB565 dim LUTs.
  * n_pix differs per channel: leftshift loops need pixwidth/4, non-leftshift pixwidth/2.
  */
 static void __dvi_func(dvi_rgb332_expand_line)(const uint8_t *pix, uint8_t *scratch)
@@ -150,7 +199,10 @@ static inline void fill_line16_blend(
 	do {
 		uint a = *pix++;
 		uint b = *nbr++;
-		*dst++ = scanline_blend_lut[a][b];
+		*dst++ = pack_rgb565(
+			blend_rr[(a >> 4) & 3u][(b >> 4) & 3u],
+			blend_gg[(a >> 2) & 3u][(b >> 2) & 3u],
+			blend_bb[a & 3u][b & 3u]);
 	} while (pix != end);
 }
 
@@ -187,9 +239,8 @@ static inline uint16_t rgb565_from_rgb222(uint r2, uint g2, uint b2)
 	return pack_rgb565(r5, g6, b5);
 }
 
-/* 16 channel pairs, then 4096 stores. The /200 stays in the 4x4 table so a
- * vblank rebuild does not run thousands of divides.
- * Channel = (cur * (200 - pct) + next * pct) / 200 in expanded RGB565.
+/* Build 4x4 channel tables only (48 bytes). The /200 stays here so the
+ * per-pixel fill avoids divides. Channel = (cur*(200-pct)+next*pct)/200.
  * Intensity 0 is the current pixel; 100 is 50/50 with the next line. */
 static void scanline_rebuild_blend_lut(void)
 {
@@ -215,15 +266,11 @@ static void scanline_rebuild_blend_lut(void)
 			bln[ca][cb] = (uint8_t)((full_a_b * cur_w + full_b_b * pct) / 200u);
 		}
 	}
-	for (uint a = 0; a < 64u; a++) {
-		uint ar = (a >> 4) & 3u;
-		uint ag = (a >> 2) & 3u;
-		uint ab = a & 3u;
-		for (uint b = 0; b < 64u; b++) {
-			uint br = (b >> 4) & 3u;
-			uint bg = (b >> 2) & 3u;
-			uint bb = b & 3u;
-			scanline_blend_lut[a][b] = pack_rgb565(rr[ar][br], gg[ag][bg], bln[ab][bb]);
+	for (uint ca = 0; ca < 4u; ca++) {
+		for (uint cb = 0; cb < 4u; cb++) {
+			blend_rr[ca][cb] = rr[ca][cb];
+			blend_gg[ca][cb] = gg[ca][cb];
+			blend_bb[ca][cb] = bln[ca][cb];
 		}
 	}
 }
@@ -320,13 +367,14 @@ uint32_t dvi_get_scanline_mode(void)
 
 static void scanline_rebuild_static_luts(void)
 {
-	/* Off expand + bright RGB332 map: intensity-independent; once at init. */
-	/* Bit-replicate 2->3 for R/G into rrrgggbb; B remains 2-bit (no 3rd bit). */
+	/* Non-Off bright RGB332 + RGB565 Off-fallback: intensity-independent; once at init.
+	 * Scanline Off video path uses tmds_sym_identity (00/55/AA/FF), not these.
+	 * Bit-replicate 2->3 for R/G into rrrgggbb; B remains 2-bit (no 3rd bit). */
 	for (uint p = 0; p < 64u; p++) {
 		uint r = (p >> 4) & 3u;
 		uint g = (p >> 2) & 3u;
 		uint b = p & 3u;
-		/* Off RGB565 = same expand base as Dim/Luma at level 100. */
+		/* RGB565 fallback / OSD stamp base = same expand as Dim/Luma at level 100. */
 		scanline_lut16_off[p] = rgb565_from_rgb222(r, g, b);
 		bright_rgb332_lut[p] = (uint8_t)((rgb332_expand2to3[r] << 5) |
 			(rgb332_expand2to3[g] << 2) | b);
@@ -430,21 +478,11 @@ static bool __dvi_func(dim_osd_span)(uint16_t y, uint16_t *row, uint16_t *x0,
 	return count != 0;
 }
 
-static void __dvi_func(dim_osd_stamp_rgb332)(uint8_t *dst, uint16_t y)
-{
-	uint16_t row, x0, lo, n;
-	const uint8_t *src;
-	uint8_t *out;
-
-	if (!dim_osd_span(y, &row, &x0, &lo, &n)) {
-		return;
-	}
-	src = menu_badge[row] + lo;
-	out = dst + x0 + lo;
-	for (uint16_t i = 0; i < n; i++) {
-		out[i] = bright_rgb332_lut[src[i] & 63u];
-	}
-}
+/* Off logo/OSD: known-good RGB222 composite into line scratch, then identity encode.
+ * Direct TMDS symbol stamping (off_*_stamp_tmds) caused full-frame / OSD-row underruns
+ * (library empty_scanline_tmds solid red) - same class of failure as the unused
+ * status_osd_stamp_rgb332 path. Keep bare Off video on identity 00/55/AA/FF->TMDS.
+ */
 
 static void __dvi_func(dim_osd_stamp_rgb565)(uint16_t *dst, uint16_t y)
 {
@@ -481,7 +519,7 @@ void __not_in_flash_func(dvi_poll_dim_encode)(uint8_t *scanbuf1)
 			(uint32_t)dim_line_index * (uint32_t)pixels_in_scanline;
 	const uint8_t *pix = line;
 
-	/* Dim: Solid/RGB565 Dim/Luma/Blend share RGB565 -> 16-bit TMDS. Off uses RGB332/8bpp.
+	/* Dim: Solid/RGB565 Dim/Luma/Blend share RGB565 -> 16-bit TMDS. Off uses identity TMDS.
 	 * The menu badge is stamped after the effect fill, over the badge span only,
 	 * so the blend loop stays a straight lookup. Boot logo: Off also composites
 	 * on dim (full logo bright+dim); any scanline mode keeps bright-only. */
@@ -490,22 +528,27 @@ void __not_in_flash_func(dvi_poll_dim_encode)(uint8_t *scanbuf1)
 	uint16_t vis_y = (uint16_t)dim_line_index;
 
 	if (mode == (uint32_t)SCANLINE_OFF) {
-		/* Off: RGB332 LUT + 8bpp so TMDS matches bright. Stamp between expand and TMDS.
-		 * Gate: boot logo on dim only when scanline Off (full bright+dim); other modes skip. */
-		uint8_t *scratch = (uint8_t *)encode_line16;
-		const uint8_t *src = pix;
-		if (boot_logo_active
-		    && vis_y >= (uint16_t)BOOT_LOGO_MARGIN_Y
-		    && vis_y < (uint16_t)(BOOT_LOGO_MARGIN_Y + BOOT_LOGO_PNG_MAX_H)) {
-			/* encode_line16 is 640B: second half RGB222 overlay, first half RGB332. */
-			uint8_t *line222 = scratch + (uint)pixels_in_scanline;
-			memcpy(line222, pix, (size_t)pixels_in_scanline);
-			boot_logo_composite_scanline(line222, vis_y, sms_pixel_width);
-			src = line222;
+		/* Off: RGB222 composite logo/OSD then identity TMDS (same overlay as bright).
+		 * Gate: boot logo on dim only when scanline Off (full bright+dim); other modes skip.
+		 * encode_line8 is free on Off (bright identity does not use it). */
+		uint h_active = dim_job_inst->timing->h_active_pixels;
+		const bool logo = boot_logo_active
+			&& vis_y >= (uint16_t)BOOT_LOGO_MARGIN_Y
+			&& vis_y < (uint16_t)(BOOT_LOGO_MARGIN_Y + BOOT_LOGO_PNG_MAX_H);
+		const bool osd = menu_osd_active
+			&& vis_y >= (uint16_t)STATUS_OSD_Y
+			&& vis_y < (uint16_t)(STATUS_OSD_Y + BOOT_LOGO_BADGE_H);
+		if (logo || osd) {
+			memcpy(encode_line8, pix, pixels_in_scanline);
+			if (logo) {
+				boot_logo_composite_scanline(encode_line8, vis_y, sms_pixel_width);
+			}
+			if (osd) {
+				status_osd_composite_scanline(encode_line8, vis_y, sms_pixel_width);
+			}
+			pix = encode_line8;
 		}
-		dvi_rgb332_expand_line(src, scratch);
-		dim_osd_stamp_rgb332(scratch, vis_y);
-		dvi_tmds_encode_rgb332(buf, dim_job_inst->timing->h_active_pixels, scratch);
+		dvi_tmds_encode_rgb222_identity(buf, h_active, pix);
 	} else {
 		if (mode == (uint32_t)SCANLINE_RGB565_DIM || mode == (uint32_t)SCANLINE_RGB565_LUMA) {
 			/* Never rebuild LUTs mid-active (menu L/R). Stale table for <=1 frame
@@ -554,9 +597,9 @@ static void dvi_recycle_tmds_buffers(struct dvi_inst *inst)
 }
 
 
-/* Logo/OSD composite for the bright line. Called after dim_job_pending so
- * the copy overlaps core 0's blend instead of running before the line starts.
- * Dim Off also composites the boot logo (see dvi_poll_dim_encode mode==0). */
+/* Logo/OSD RGB222 composite for bright (Off identity + non-Off RGB332).
+ * Called after dim_job_pending so the copy overlaps core 0's work.
+ * Dim Off composites the same way into encode_line8 (see dvi_poll_dim_encode). */
 static const uint8_t *__dvi_func(bright_pix_overlay)(const uint8_t *pix, uint16_t y)
 {
 	const bool logo = boot_logo_active
@@ -580,8 +623,8 @@ static const uint8_t *__dvi_func(bright_pix_overlay)(const uint8_t *pix, uint16_
 
 static void __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t *pix, const uint8_t *pix_next)
 {
-	/* Dual-core hybrid: bright RGB332-LUT/8bpp on core1;
-	 * dim Off also RGB332/8bpp; dim 1-7 LUT16/RGB565 on core0.
+	/* Dual-core hybrid: Off bright+dim = RGB222 identity TMDS symbols;
+	 * non-Off bright = RGB332-LUT/8bpp; dim Solid/Dim/Luma/Blend = LUT16/RGB565.
 	 * Boot logo: bright always; dim Off also (mode==0 gate in poll_dim_encode). */
 	uint32_t *bright;
 
@@ -608,9 +651,17 @@ static void __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t 
 	dim_job_id++;
 	__dmb();
 	dim_job_pending = 1;
+	/* Off: RGB222 logo/OSD composite (empty_scanline) then identity TMDS encode.
+	 * Non-Off: same composite then RGB332 LUT encode (unchanged). */
+	if (boot_logo_active) {
+		boot_logo_poll_deadline();
+	}
 	pix = bright_pix_overlay(pix, (uint16_t)dim_line_index);
-	/* Bright: RGB332 LUT. Logo and menu are already RGB222 in empty_scanline. */
-	dvi_encode_rgb332_lut_into(pix, bright, inst->timing->h_active_pixels, encode_line8);
+	if (scanline_mode == (uint32_t)SCANLINE_OFF) {
+		dvi_tmds_encode_rgb222_identity(bright, inst->timing->h_active_pixels, pix);
+	} else {
+		dvi_encode_rgb332_lut_into(pix, bright, inst->timing->h_active_pixels, encode_line8);
+	}
 	if (dvi_pause_req == 1) {
 		queue_try_add_u32(&inst->q_tmds_free, &bright);
 		dim_job_id++;
@@ -651,6 +702,59 @@ static void __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t 
 }
 
 
+/* After FatFS/XIP stalls: pause encode, recycle bright/dim queues, clear late
+ * underrun backlog, prefill+start. Caller must pump dvi_poll_dim_encode while
+ * waiting (core1 may be blocked on dim_job_done). Returns true if handshake ok.
+ */
+bool dvi_sms_recover_after_flash(struct dvi_inst *inst, uint8_t *fb)
+{
+	if (!inst || !fb) {
+		return false;
+	}
+	printf("%s: pause encode to clear late=%u\n", __func__,
+		(unsigned)inst->late_scanline_ctr);
+	__dmb();
+	dvi_pause_req = 1;
+	__dmb();
+
+	uint32_t t0 = time_us_32();
+	while (dvi_pause_req != 2) {
+		dvi_poll_dim_encode(fb);
+		if ((uint32_t)(time_us_32() - t0) > 500000u) {
+			printf("%s: pause ack timeout (req=%lu late=%u) - abort recover\n",
+				__func__, (unsigned long)dvi_pause_req,
+				(unsigned)inst->late_scanline_ctr);
+			/* Do not dvi_stop from core0 while core1 may still own DMA. */
+			dvi_pause_req = 0;
+			__dmb();
+			return false;
+		}
+		tight_loop_contents();
+	}
+
+	/* Ensure late is zero while DMA is stopped (pause path also clears). */
+	inst->late_scanline_ctr = 0;
+	__dmb();
+
+	dvi_pause_req = 3;
+	__dmb();
+	t0 = time_us_32();
+	while (dvi_pause_req != 0) {
+		dvi_poll_dim_encode(fb);
+		if ((uint32_t)(time_us_32() - t0) > 1000000u) {
+			printf("%s: resume timeout (force req=0)\n", __func__);
+			dvi_pause_req = 0;
+			__dmb();
+			break;
+		}
+		tight_loop_contents();
+	}
+	printf("%s: resume done late=%u req=%lu\n", __func__,
+		(unsigned)inst->late_scanline_ctr,
+		(unsigned long)dvi_pause_req);
+	return dvi_pause_req == 0;
+}
+
 void dvi_sms_prefill(struct dvi_inst *inst, uint8_t *fb, uint n_lines)
 {
 	dvi_sms_ensure_luts();
@@ -679,6 +783,8 @@ void __dvi_func(dvi_scanbuf_main_12bpp_noqueue_sms)(struct dvi_inst *inst, uint8
 			printf("%s: pause ack stop (req 1->2)\n", __func__);
 			dvi_stop(inst);
 			dvi_recycle_tmds_buffers(inst);
+			/* DMA stopped: safe to drop late backlog so resume is not sticky-red. */
+			inst->late_scanline_ctr = 0;
 			__dmb();
 			dvi_pause_req = 2;
 			__dmb();

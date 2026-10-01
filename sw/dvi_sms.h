@@ -20,6 +20,10 @@ void dvi_sms_start(struct dvi_inst *inst);
 /* Core 0 dim-line encode. One call per main-loop iteration. */
 void dvi_poll_dim_encode(uint8_t *scanbuf1);
 
+/* After FatFS underrun storm: pause/recycle/clear late/prefill/resume. */
+bool dvi_sms_recover_after_flash(struct dvi_inst *inst, uint8_t *fb);
+
+
 /* 0=run, 1=core0 wants pause, 2=core1 stopped, 3=core0 finished save */
 extern volatile uint32_t dvi_pause_req;
 

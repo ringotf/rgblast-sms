@@ -15,11 +15,16 @@
 #define FLASH_FAT_SECTOR    512u
 #define FLASH_ERASE_SIZE    4096u
 
+#ifndef PICO_FLASH_SIZE_BYTES
+#define PICO_FLASH_SIZE_BYTES (2u * 1024u * 1024u)
+#endif
+
 static uint32_t s_flash_size;
 static uint32_t s_sector_count;
 static bool s_writable = true;
 static bool s_mounted;
 static bool s_direct_program;
+static flash_fat_keepalive_fn s_keepalive;
 static FATFS s_fs;
 
 /*
@@ -33,6 +38,29 @@ static uint8_t s_sector_scratch[FLASH_ERASE_SIZE] __attribute__((aligned(4)));
 static uint8_t *rmw_buf(void)
 {
 	return s_sector_scratch;
+}
+
+static void flash_keepalive(void)
+{
+	if (s_keepalive) {
+		s_keepalive();
+	}
+}
+
+/* SDK flash_range_* hard_assert(flash_offs + count <= PICO_FLASH_SIZE_BYTES).
+ * JEDEC can report a larger chip than the board header allows; refuse here
+ * with a file:line print instead of "*** PANIC *** Hard assert". */
+static bool flash_offs_ok(uint32_t offset, uint32_t len, const char *op, int line)
+{
+	uint32_t end = offset + len;
+	if (len == 0u || end < offset || end > (uint32_t)PICO_FLASH_SIZE_BYTES) {
+		printf("flash_fat.c:%d HARD_ASSERT avoid: %s off=0x%lx len=0x%lx end=0x%lx lim=0x%x\n",
+			line, op,
+			(unsigned long)offset, (unsigned long)len,
+			(unsigned long)end, (unsigned)PICO_FLASH_SIZE_BYTES);
+		return false;
+	}
+	return true;
 }
 
 struct erase_params {
@@ -60,12 +88,43 @@ static void __not_in_flash_func(safe_program_cb)(void *param)
 
 static int flash_erase_program(uint32_t offset, const uint8_t *data, uint32_t len)
 {
-	/* DVI-paused persist: core1 is in a RAM tight_loop without
-	 * flash_safe_execute_core_init - use IRQ-masked direct program. */
+	if (!flash_offs_ok(offset, len, "erase+program", __LINE__)) {
+		return PICO_ERROR_INVALID_ARG;
+	}
+
+	/* Screenshot / live-DVI persist: core1 has no flash_safe_execute_core_init.
+	 * IRQ-mask only around each flash op; erase alone is tens of ms and starves
+	 * core0 dim encode -> TMDS underrun (red). Split erase vs program so
+	 * keepalive can pump dvi_poll_dim_encode between units.
+	 *
+	 * Do NOT keepalive between every 256 B page: shot_pump was 16x dim polls
+	 * nested under FatFS+f_write on a ~2 KiB core0 stack and could corrupt
+	 * the next flash_range_* args into the SDK hard_assert. One keepalive
+	 * after erase (long stall) and one after the program burst is enough;
+	 * IRQs are restored between pages so core1 DMA still runs. */
 	if (s_direct_program) {
+		/* Hold core0 IRQs across erase + program + keepalive for this unit.
+		 * Restoring after erase (tens of ms) lets USB re-enumerate and hit
+		 * TinyUSB dcd_edpt_open hard_assert (DPRAM). Dim keepalive is polled
+		 * (no core0 IRQ needed); core1 DVI DMA IRQs are independent.
+		 * Screenshot also masks USBCTRL_IRQ for the whole dump. */
 		uint32_t ints = save_and_disable_interrupts();
 		flash_range_erase(offset, len);
-		flash_range_program(offset, data, len);
+		/* IRQs still masked: pump dim encode before page program. */
+		flash_keepalive();
+
+		for (uint32_t off = 0; off < len; off += FLASH_PAGE_SIZE) {
+			uint32_t n = len - off;
+			if (n > FLASH_PAGE_SIZE) {
+				n = FLASH_PAGE_SIZE;
+			}
+			if (!flash_offs_ok(offset + off, n, "program", __LINE__)) {
+				restore_interrupts(ints);
+				return PICO_ERROR_INVALID_ARG;
+			}
+			flash_range_program(offset + off, data + off, n);
+		}
+		flash_keepalive();
 		restore_interrupts(ints);
 		return PICO_OK;
 	}
@@ -114,6 +173,13 @@ uint32_t flash_fat_detect_size(void)
 	if (size < FLASH_FAT_RESERVE + FLASH_ERASE_SIZE) {
 		size = 2u * 1024u * 1024u; // fallback
 	}
+	/* Cap to board/SDK limit: flash_range_* hard_asserts past this. */
+	if (size > (uint32_t)PICO_FLASH_SIZE_BYTES) {
+		printf("flash_fat.c:%d JEDEC size 0x%lx > PICO_FLASH_SIZE 0x%x (dens=0x%02x) - capping\n",
+			__LINE__, (unsigned long)size, (unsigned)PICO_FLASH_SIZE_BYTES,
+			(unsigned)dens);
+		size = (uint32_t)PICO_FLASH_SIZE_BYTES;
+	}
 	s_flash_size = size;
 
 	uint32_t usable = size - FLASH_FAT_RESERVE;
@@ -148,6 +214,11 @@ bool flash_fat_is_writable(void)
 void flash_fat_set_direct_program(bool direct)
 {
 	s_direct_program = direct;
+}
+
+void flash_fat_set_keepalive(flash_fat_keepalive_fn fn)
+{
+	s_keepalive = fn;
 }
 
 bool flash_fat_is_mounted(void)
@@ -191,6 +262,9 @@ int flash_fat_write(uint32_t lba, const uint8_t *buf, uint32_t count)
 	}
 	uint32_t nsec = flash_fat_sector_count();
 	if (lba + count > nsec) {
+		printf("flash_fat.c:%d write LBA past volume lba=%lu count=%lu nsec=%lu\n",
+			__LINE__, (unsigned long)lba, (unsigned long)count,
+			(unsigned long)nsec);
 		return -1;
 	}
 
@@ -208,6 +282,9 @@ int flash_fat_write(uint32_t lba, const uint8_t *buf, uint32_t count)
 	uint32_t src_off = 0;
 	for (uint32_t eoff = erase0; eoff < erase1; eoff += FLASH_ERASE_SIZE) {
 		uint32_t abs = FLASH_FAT_RESERVE + eoff;
+		if (!flash_offs_ok(abs, FLASH_ERASE_SIZE, "fat_write", __LINE__)) {
+			return -1;
+		}
 		memcpy(rmw, (const void *)(XIP_BASE + abs), FLASH_ERASE_SIZE);
 
 		uint32_t seg0 = (byte0 > eoff) ? byte0 : eoff;
@@ -221,8 +298,31 @@ int flash_fat_write(uint32_t lba, const uint8_t *buf, uint32_t count)
 		if (flash_erase_program(abs, rmw, FLASH_ERASE_SIZE) != PICO_OK) {
 			return -1;
 		}
+		/* Between erase units (multi-sector writes): let DVI encode catch up. */
+		flash_keepalive();
 	}
 	return 0;
+}
+
+/* If an older build mkfs'd against uncapped JEDEC size, BPB may claim more
+ * sectors than PICO_FLASH_SIZE allows. Detect and force remount/mkfs. */
+static bool fat_bpb_fits_volume(void)
+{
+	uint8_t bpb[FLASH_FAT_SECTOR];
+	if (flash_fat_read(0, bpb, 1) != 0) {
+		return false;
+	}
+	uint32_t tot16 = (uint32_t)bpb[19] | ((uint32_t)bpb[20] << 8);
+	uint32_t tot32 = (uint32_t)bpb[32] | ((uint32_t)bpb[33] << 8) |
+		((uint32_t)bpb[34] << 16) | ((uint32_t)bpb[35] << 24);
+	uint32_t tot = tot16 ? tot16 : tot32;
+	uint32_t nsec = flash_fat_sector_count();
+	if (tot > nsec) {
+		printf("flash_fat.c:%d BPB tot_sec=%lu > nsec=%lu (oversized FS) - need mkfs\n",
+			__LINE__, (unsigned long)tot, (unsigned long)nsec);
+		return false;
+	}
+	return true;
 }
 
 bool flash_fat_mount(bool writable)
@@ -231,6 +331,11 @@ bool flash_fat_mount(bool writable)
 	s_writable = writable;
 	FRESULT fr = f_mount(&s_fs, "0:", 1);
 	s_mounted = (fr == FR_OK);
+	if (s_mounted && !fat_bpb_fits_volume()) {
+		f_mount(NULL, "0:", 0);
+		s_mounted = false;
+		return false;
+	}
 	return s_mounted;
 }
 

@@ -36,10 +36,16 @@ bool flash_fat_ensure_formatted(void);
 void flash_fat_set_writable(bool writable);
 bool flash_fat_is_writable(void);
 
-// When true, FatFS writes use IRQ-masked flash_range_* (DVI-paused persist).
+// When true, FatFS writes use IRQ-masked flash_range_* (DVI-paused persist
+// or screenshot while core1 encode still runs without flash_safe_execute).
 void flash_fat_set_direct_program(bool direct);
 bool flash_fat_is_mounted(void);
 
+/* Optional keep-alive between flash erase/program units while IRQs are on.
+ * Screenshot registers dvi_poll_dim_encode pumps so TMDS does not starve for
+ * the whole multi-sector dump. NULL = no callback. */
+typedef void (*flash_fat_keepalive_fn)(void);
+void flash_fat_set_keepalive(flash_fat_keepalive_fn fn);
 
 #ifdef __cplusplus
 }

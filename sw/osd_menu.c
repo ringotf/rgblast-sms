@@ -15,6 +15,7 @@
 #include "main.h"
 #include "boot_logo.h"
 #include "osd_menu.h"
+#include "screenshot.h"
 
 /* Glue provided by main.c */
 extern struct dvi_inst dvi0;
@@ -123,6 +124,10 @@ static void format_menu_item(uint32_t item, uint32_t scanline, uint32_t intensit
 		}
 	} else if (item == MENU_IDX_FW_VER) {
 		snprintf(text, text_len, "%s", RGBLAST_SMS_FW_VER_OSD);
+	} else if (item == MENU_IDX_SHOT_6BIT) {
+		snprintf(text, text_len, "Screenshot 6-bit");
+	} else if (item == MENU_IDX_SHOT_24BIT) {
+		snprintf(text, text_len, "Screenshot 24-bit");
 	} else if (item == MENU_IDX_RESET) {
 		snprintf(text, text_len, "Reset To Default");
 	} else {
@@ -443,6 +448,68 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 		if (!pad_current.pause && !pad_current.b1 && !pad_current.b2) {
 			menu_wait_release = false;
 		}
+	} else if (b1_pressed && (menu_item == MENU_IDX_SHOT_6BIT
+		|| menu_item == MENU_IDX_SHOT_24BIT)) {
+		/* A/B1: hide overlays, wait complete frames, freeze, BMP, always thaw.
+		 * FatFS erase IRQ-masks core0 for tens of ms -> TMDS underrun. screenshot
+		 * forces black underrun + keepalive pumps, then hard-recovers encode queues.
+		 * Arm post-shot black hold so red is not restored until late==0. */
+		screenshot_expand_t expand = (menu_item == MENU_IDX_SHOT_6BIT)
+			? SCREENSHOT_EXPAND_SHIFT6 : SCREENSHOT_EXPAND_REPLICATE;
+		bool frozen = false;
+		bool shot_ok = false;
+		char shot_name[13];
+		shot_name[0] = 0;
+
+		/* Own underrun colour for the dump (black); cancel any prior timed restore. */
+		osd_ur_mask_until = 0;
+		osd_ur_mask_frames = 0;
+		dvi_set_underrun_rgb(0, 0, 0);
+		status_osd_hide();
+		boot_logo_active = false;
+		__dmb();
+
+		bool got = capture_wait_fresh_frame(120000u)
+			&& capture_wait_fresh_frame(120000u);
+		if (got) {
+			capture_freeze_fb();
+			frozen = true;
+			__dmb();
+
+			uint32_t nz = 0;
+			for (uint32_t i = 0; i < (uint32_t)IMAGE_SIZE_BYTES; i += 16u) {
+				if (IMAGE_DATA[i]) {
+					nz++;
+				}
+			}
+			printf("%s: FB nonzero~~%lu (stride16), pix0=%02x expand=%s\n", __func__,
+				(unsigned long)nz, (unsigned)IMAGE_DATA[0],
+				(expand == SCREENSHOT_EXPAND_SHIFT6) ? "shift6" : "replicate");
+
+			shot_ok = screenshot_write_bmp(IMAGE_DATA,
+				(uint16_t)sms_pixel_width, (uint16_t)sms_pixel_height,
+				expand, shot_name, sizeof(shot_name));
+		} else {
+			printf("%s: screenshot aborted (no fresh frame)\n", __func__);
+		}
+		/* Always thaw even if FatFS failed - otherwise capture stays off. */
+		if (frozen) {
+			capture_thaw_fb();
+		}
+		if (shot_ok) {
+			printf("%s: screenshot ok -> %s\n", __func__, shot_name);
+		} else {
+			printf("%s: screenshot failed\n", __func__);
+		}
+		/* Hold black until encode is healthy, then restore red (same as post-save). */
+		osd_menu_ur_mask_settle_after_save();
+		osd_menu_ur_mask_black_frames(POST_SAVE_BLACK_HOLD_FRAMES);
+		/* Reopen menu on same Screenshot row. */
+		menu_osd_open_rebuild = begin_menu_item(
+			menu_item, menu_pending_scanline, menu_pending_intensity, menu_pending_ntsc);
+		menu_osd_open_pending = true;
+		menu_osd_refresh_pending = false;
+		menu_osd_nav_refresh_pending = false;
 	} else if (b1_pressed && menu_item == MENU_IDX_RESET) {
 		/* A/B1 on Reset: apply defaults, persist config.txt, stay open, refresh OSD.
 		 * On save ok, re-baseline so a later clean close will not re-save. */
@@ -496,7 +563,8 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 			status_osd_hide();
 		}
 	} else if ((left_pressed || right_pressed) && menu_item != MENU_IDX_RESET
-		&& menu_item != MENU_IDX_FW_VER) {
+		&& menu_item != MENU_IDX_FW_VER && menu_item != MENU_IDX_SHOT_6BIT
+		&& menu_item != MENU_IDX_SHOT_24BIT) {
 		/* Live preview: value applies now; OSD glyphs next LATCH.
 		 * Reset row: L/R ignored (A/B1 triggers reset). */
 		if (menu_item == MENU_IDX_SCANLINE) {

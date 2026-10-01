@@ -94,9 +94,8 @@ void process_logs(void) {
 }
 */
 
-#define IMAGE_SIZE_PIXELS (pixels_in_scanline * scanlines_in_active_area)
-#define IMAGE_SIZE_BYTES  IMAGE_SIZE_PIXELS
-// One DMA word per channel sample (R,G,B) from capture -' map TX.
+// IMAGE_SIZE_* live in main.h (shared with screenshot).
+// One DMA word per channel sample (R,G,B) from capture -> map TX.
 #define CAPTURE_SAMPLES_PER_FRAME (IMAGE_SIZE_PIXELS * 3u)
 
 PIO vidPIO = pio0;
@@ -2308,6 +2307,98 @@ static void capture_rearm_for_resume(void)
 	irq_set_enabled(PIO0_IRQ_0, true);
 	printf("%s: rearm done (frame_arm_count=%lu)\n", __func__,
 		(unsigned long)frame_arm_count);
+}
+
+
+bool capture_wait_fresh_frame(uint32_t timeout_us)
+{
+	uint32_t t0 = time_us_32();
+	uint32_t start = frame_arm_count;
+	/* Wait for a new V-arm so we are not mid-overwrite of an old frame. */
+	while (frame_arm_count == start) {
+		if ((uint32_t)(time_us_32() - t0) > timeout_us) {
+			printf("%s: timeout waiting frame arm (start=%lu)\n", __func__,
+				(unsigned long)start);
+			return false;
+		}
+		tight_loop_contents();
+	}
+
+	/*
+	 * Do NOT treat "DMA not busy" right after arm as done: frame_arm_isr aborts,
+	 * then rearranges state, then triggers DMA. A false-ready here freezes a
+	 * torn/zero buffer and yields a solid-black BMP. Require: saw busy for this
+	 * arm, then idle with transfer_count==0, arm unchanged.
+	 */
+	for (;;) {
+		uint32_t armed = frame_arm_count;
+		bool saw_busy = false;
+		while ((uint32_t)(time_us_32() - t0) <= timeout_us) {
+			if (frame_arm_count != armed) {
+				armed = frame_arm_count;
+				saw_busy = false;
+				continue;
+			}
+			if (dma_channel_is_busy(dma_chan_capture)) {
+				saw_busy = true;
+				tight_loop_contents();
+				continue;
+			}
+			if (!saw_busy) {
+				/* Arm observed but DMA not started yet. */
+				tight_loop_contents();
+				continue;
+			}
+			uint32_t left = dma_channel_hw_addr(dma_chan_capture)->transfer_count;
+			if (left != 0u) {
+				/* Abort race: idle but not fully drained. */
+				tight_loop_contents();
+				continue;
+			}
+			__dmb();
+			if (frame_arm_count != armed) {
+				armed = frame_arm_count;
+				saw_busy = false;
+				continue;
+			}
+			printf("%s: fresh frame ready (arm=%lu)\n", __func__,
+				(unsigned long)armed);
+			return true;
+		}
+		printf("%s: timeout waiting DMA (arm=%lu saw_busy=%d)\n", __func__,
+			(unsigned long)armed, saw_busy ? 1 : 0);
+		return false;
+	}
+}
+
+void capture_freeze_fb(void)
+{
+	printf("%s: pause capture DMA/arm for snapshot\n", __func__);
+	irq_set_enabled(PIO0_IRQ_0, false);
+	/* Stop vsync too: with arm IRQ off, running vsync sticks irq 0/1 and
+	 * drifts without per-V ISR reload - thaw rearm then fails to restart. */
+	pio_sm_set_enabled(vidPIO, sm_read, false);
+	pio_sm_set_enabled(mapPIO, sm_map, false);
+	pio_sm_set_enabled(vidPIO, sm_vsync, false);
+	dma_channel_abort(dma_chan_map_in);
+	dma_channel_abort(dma_chan_capture);
+	pio_interrupt_clear(vidPIO, 0);
+	pio_interrupt_clear(vidPIO, 1);
+	__dmb();
+}
+
+void capture_thaw_fb(void)
+{
+	printf("%s: resume capture after snapshot\n", __func__);
+	capture_rearm_for_resume();
+	/* Prove DMA actually fills again; one soft retry if first arm misses. */
+	if (!capture_wait_fresh_frame(120000u)) {
+		printf("%s: no frame after rearm - retry\n", __func__);
+		capture_rearm_for_resume();
+		if (!capture_wait_fresh_frame(120000u)) {
+			printf("%s: WARNING capture still idle after retry\n", __func__);
+		}
+	}
 }
 
 /* Always release core1 from pause (req 2->3->0). Never set req=0 while core1

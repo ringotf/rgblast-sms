@@ -60,6 +60,7 @@ set(COMMON_SOURCES
     osd_menu.c
     dvi_sms.c
     boot_logo.c
+    screenshot.c
     petscii_font.c
     usb_descriptors.c
     usb_mode.c

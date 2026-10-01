@@ -118,6 +118,18 @@ extern Config current_config;
 _Static_assert(sizeof(RGBLAST_SMS_FW_VER_OSD) - 1u <= (BOOT_LOGO_NCHARS - 2u),
 	"FW version OSD line exceeds menu glyph width");
 
+/* Capture FB: 320x240 RGB222 (one byte/pix). Used by screenshot + DVI. */
+#define IMAGE_SIZE_PIXELS (pixels_in_scanline * scanlines_in_active_area)
+#define IMAGE_SIZE_BYTES  IMAGE_SIZE_PIXELS
+extern uint8_t IMAGE_DATA[];
+extern volatile uint32_t frame_arm_count;
+
+/* Freeze FB for FatFS dump: stop capture+vsync DMA/arm IRQ (FB stays for DVI).
+ * Thaw rearms capture like post-pause resume and waits for a fresh frame. */
+bool capture_wait_fresh_frame(uint32_t timeout_us);
+void capture_freeze_fb(void);
+void capture_thaw_fb(void);
+
 /* Shared with osd_menu.c (config clamps / live apply glue). */
 uint32_t clamp_intensity_pct(uint32_t v);
 int32_t clamp_mv_adj(int32_t v);
