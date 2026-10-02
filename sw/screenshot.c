@@ -22,9 +22,9 @@
  * Safety (kept from BMP path that fixed asserts/red):
  *   USBCTRL_IRQ masked for whole dump (TinyUSB dcd_edpt_open hard_assert)
  *   flash_fat keepalive -> dvi_poll_dim_encode between erase units
- *   underrun fill RED during dump (debug: DVI alive vs dead black). OSD
- *   "Saving..." uses dvi_sms_underrun_osd_arm(): precomputed TMDS strips so
- *   late lines still show text over red (empty_scanline_tmds alone is y-blind).
+ *   underrun fill BLACK during dump. OSD "Saving..." uses
+ *   dvi_sms_underrun_osd_arm(): precomputed TMDS strips so late lines still
+ *   show text over black (empty_scanline_tmds alone is y-blind).
  *   dvi_sms_recover_after_flash after dump (retry/clear late)
  *
  * UART progress: ~every 25% of rows (not per-batch spam). */
@@ -257,14 +257,14 @@ bool screenshot_write_bmp(const uint8_t *fb, uint16_t width, uint16_t height,
 	}
 
 	/* IRQ-masked flash while DVI still runs (no lockout victim on core1).
-	 * Erase stalls still underrun some TMDS lines - RED fill for those so
-	 * debug can tell DVI/TMDS alive vs dead black. OSD "Saving Screenshot..."
+	 * Erase stalls still underrun some TMDS lines - BLACK fill for those. OSD
+	 * "Saving Screenshot..."
 	 * stays on lines that still encode (caller keeps menu_osd_active + badge).
 	 * Mask USB on core0 for the whole dump: a tens-of-ms erase with IRQs
 	 * off makes the host re-enumerate; on restore TinyUSB dcd_edpt_open
 	 * hard_asserts (DPRAM) - seen as "*** PANIC *** Hard assert" right
 	 * after f_open / first sector write. */
-	dvi_set_underrun_rgb(1, 0, 0);
+	dvi_set_underrun_rgb(0, 0, 0);
 	flash_fat_set_keepalive(shot_pump_dvi);
 	flash_fat_set_direct_program(true);
 	irq_set_enabled(USBCTRL_IRQ, false);

@@ -23,8 +23,8 @@ void boot_logo_png_free(void *ptr);
 #define BOOT_LOGO_SPLASH_CELLS 11
 #define BOOT_LOGO_SPLASH_W (BOOT_LOGO_SPLASH_CELLS * BOOT_LOGO_ADVANCE + 2 * BOOT_LOGO_PAD_X)
 
-/* Splash plate and custom logo share this bitmap. Splash is 96×14 at the
- * top; a custom picture may use the whole 96×96. Composite reads it from RAM. */
+/* Splash plate and custom logo share this bitmap. Splash is 96x14 at the
+ * top; custom PNG cropped into BOOT_LOGO_PNG_MAX (96x32). Composite reads RAM. */
 static uint8_t boot_logo_ram[BOOT_LOGO_MAX_PIX];
 static uint8_t boot_logo_w = BOOT_LOGO_SPLASH_W;
 static uint8_t boot_logo_h = BOOT_LOGO_BADGE_H;

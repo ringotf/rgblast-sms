@@ -637,7 +637,7 @@ void core1_main()
 		fflush(stdout);
 	}
 
-	dvi0.vertical_repeat = 1; /* bright RGB332/8bpp + dim LUT16/RGB565 dual-core */
+	dvi0.vertical_repeat = 1; /* bright identity(Off/Solid)/RGB332 + dim LUT16 dual-core */
 	dvi_set_scanline_intensity((uint)current_config.intensity);
 	dvi_set_scanline(&dvi0, current_config.scanlines);
 
@@ -1232,7 +1232,7 @@ void config_apply_defaults(void)
 
 static void config_clamp_values(void)
 {
-	/* Menu modes only: 0 Off .. 3 RGB565 Luma. Blend(4) and anything else -> Off. */
+	/* Menu modes only: 0 Off .. 3 Luma. Blend(4) and anything else -> Off. */
 	if (current_config.scanlines > (uint32_t)SCANLINE_MENU_MODE_MAX) {
 		current_config.scanlines = (uint32_t)SCANLINE_OFF;
 	}
@@ -1390,7 +1390,7 @@ static bool config_write_file(void)
 	int n = snprintf(out, sizeof(out),
 		"# RGBlast SMS settings\n"
 		"# Edit on the USB drive.\n"
-		"# scanlines: 0=Off 1=Solid 2=RGB565 Dim 3=RGB565 Luma\n"
+		"# scanlines: 0=Off 1=Solid 2=Dim 3=Luma\n"
 		"# (Blend=4 encode-only, not in menu; values >3 clamped to Off)\n"
 		"scanlines=%lu\n"
 		"# intensity: effect strength 0..100 step 10 (100=darkest, 0=no effect; Solid: black..white)\n"

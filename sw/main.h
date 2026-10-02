@@ -67,7 +67,7 @@ extern volatile uint16_t sms_v_lines_to_skip;
 
 
 /* Scanline dim modes. OSD menu cycles 0..3; Blend kept for encode only (not in menu).
- * Indices match the OSD cycle; SCANLINE_RGB565_* enums keep config values; pack/encode is RGB565. */
+ * Indices match the OSD cycle; SCANLINE_RGB565_* enum names kept for config.txt values. */
 typedef enum {
     SCANLINE_OFF = 0,
     SCANLINE_SOLID = 1,
@@ -82,7 +82,7 @@ typedef struct {
     uint32_t identifier;
     uint32_t version;
     uint32_t ntsc_pal_toggle;
-    uint32_t scanlines; /* scanline_mode_t: 0 Off, 1 Solid(+intensity), 2 RGB565 Dim, 3 RGB565 Luma; 4 Blend encode-only unused in menu; dim share RGB565 */
+    uint32_t scanlines; /* scanline_mode_t: 0 Off, 1 Solid(+intensity), 2 Dim, 3 Luma; 4 Blend encode-only unused in menu */
     uint32_t intensity; /* effect strength 0..100 step 10 (100=darkest, 0=none); default 50 */
     int32_t  flash_adc_step_mv; /* offset to base 200 mV step; -100..+100 step 10; default 0 */
     int32_t  black_ref_lift_mv; /* offset to base 100 mV black lift; -100..+100 step 10; default 0 */

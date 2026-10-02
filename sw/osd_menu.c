@@ -31,7 +31,7 @@ void apply_video_rate(bool ntsc, bool mark_dirty);
 void reapply_flash_adc_from_config(void);
 void reapply_csync_from_config(void);
 
-/* Menu cycle indices match scanline_mode_t: Off, Solid, RGB565 Dim, RGB565 Luma.
+/* Menu cycle indices match scanline_mode_t: Off, Solid, Dim, Luma.
  * Blend (SCANLINE_BLEND) stays in the encode path but is not offered here. */
 static const uint8_t scanline_menu_modes[] = {
 	(uint8_t)SCANLINE_OFF,
@@ -66,8 +66,8 @@ const char *scanline_mode_name(uint32_t mode)
 {
     switch (mode) {
     case SCANLINE_SOLID: return "Solid";
-    case SCANLINE_RGB565_DIM: return "RGB565 Dim";
-    case SCANLINE_RGB565_LUMA: return "RGB565 Luma";
+    case SCANLINE_RGB565_DIM: return "Dim";
+    case SCANLINE_RGB565_LUMA: return "Luma";
     case SCANLINE_BLEND: return "Blend";
     default: return "Off";
     }
@@ -452,9 +452,9 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 		|| menu_item == MENU_IDX_SHOT_24BIT)) {
 		/* A/B1: hide menu, wait complete frames, freeze, show "Saving Screenshot..."
 		 * on OSD (menu_badge + menu_osd_active), FatFS write, always thaw.
-		 * Underrun during dump is RED (not black) so late TMDS lines prove DVI
-		 * alive; badge stays composited on lines that still encode. Do not arm
-		 * post-shot black hold - that wiped OSD and looked like dead HDMI. */
+		 * Underrun during dump is black; badge stays composited on lines that still
+		 * encode. Do not arm post-shot black hold - that wiped OSD and looked like dead
+		 * HDMI. */
 		screenshot_expand_t expand = (menu_item == MENU_IDX_SHOT_6BIT)
 			? SCREENSHOT_EXPAND_SHIFT6 : SCREENSHOT_EXPAND_REPLICATE;
 		bool frozen = false;
@@ -465,6 +465,11 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 		/* Cancel any prior timed underrun restore; keep live picture for frame waits. */
 		osd_ur_mask_until = 0;
 		osd_ur_mask_frames = 0;
+		/* Select black before hiding/freezing anything. Hiding the menu can
+		 * starve the next TMDS line immediately; the library underrun default
+		 * is red, so install the dump colour before the first possible miss. */
+		dvi_set_underrun_rgb(0, 0, 0);
+		__dmb();
 		status_osd_hide();
 		boot_logo_active = false;
 		__dmb();
@@ -480,9 +485,9 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 			 * so bright/dim encode still composites menu_badge (not wiped by a
 			 * black empty_scanline_tmds mask). */
 			status_osd_show_status("Saving Screenshot...");
-			/* RED underrun for missed lines during dump (debug alive vs dead). */
-			dvi_set_underrun_rgb(1, 0, 0);
-			/* Precompute Saving... TMDS strips so underrun lines keep text over red. */
+			/* Black underrun for missed lines during dump. */
+			dvi_set_underrun_rgb(0, 0, 0);
+			/* Precompute Saving... TMDS strips so underrun lines keep text over black. */
 			dvi_sms_underrun_osd_arm();
 			__dmb();
 			/* Hold ~3 frames (~100 ms @60 Hz) with pumps so badge is on-screen

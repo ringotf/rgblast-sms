@@ -29,9 +29,11 @@
 /* Status/menu OSD: bottom-aligned in the 240-line SMS frame. */
 #define STATUS_OSD_Y         (240 - BOOT_LOGO_BADGE_H)
 /* Decoded PNG is staged in IMAGE_DATA, then kept in a RAM bitmap for composite.
- * Larger pictures are cropped to the top-left of this box. */
+ * Larger pictures are cropped to the top-left of this box.
+ * H capped at 32 (was 96): reclaim ~6 KiB BSS so heap fits DVI_N_TMDS_BUFFERS=6
+ * after FatFS/stdio (~1.4 KiB) ahead of dvi_init. Splash plate is 96x14. */
 #define BOOT_LOGO_PNG_MAX_W   96
-#define BOOT_LOGO_PNG_MAX_H   96
+#define BOOT_LOGO_PNG_MAX_H   32
 #define BOOT_LOGO_TRANSPARENT 0xff
 
 #define PIX6_WHITE            0x3f
