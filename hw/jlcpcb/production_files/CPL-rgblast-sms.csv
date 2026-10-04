@@ -22,8 +22,6 @@ C55,1uf,C_0402_1005Metric,123.91,-75.8,-90.0,top
 C56,1uf,C_0402_1005Metric,127.82,-75.86,-90.0,top
 C65,100nf,C_0402_1005Metric,120.03,-93.73,0.0,top
 C8,100nf,C_0402_1005Metric,127.77,-91.98,-90.0,top
-D3,H5VUT3UA,SOT-363_SC-70-6,119.16,-57.4,270.0,top
-D4,H5VUT3UA,SOT-363_SC-70-6,124.1,-58.9,90.0,top
 H1,MountingHole,ToolingHole_1.152mm,132.89,-52.11,0.0,top
 H2,MountingHole,ToolingHole_1.152mm,99.81,-96.9,0.0,top
 R1,75R,R_0402_1005Metric,131.07,-74.58,90.0,top
