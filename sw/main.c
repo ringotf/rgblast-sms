@@ -169,7 +169,7 @@ const uint SYNC_IN_PIN = 12; //25;
 //const uint CSYNC_ANALOG_PIN = 27; // was ADC1; free for other use once unrouted
 // R/C-filtered PWM -' comparator threshold for CSYNC slicing.
 // GPIO7 = PWM slice 3B (shares slice with FLASH_THRESH_PWM_PIN_3 / GPIO6 = 3A).
-const uint CSYNC_THRESH_PWM_PIN = 23; //7;
+const uint CSYNC_THRESH_PWM_PIN = 10; //23; //7;
 // GP18 reclaimed for 74HC165 /PL (vsync PIO set-pins debug unused).
 
 // pixel reading
@@ -203,9 +203,9 @@ const uint PAUSE_PIN = 27; //6;
 // V[i] = Vblack + (i+1)*FLASH_ADC_STEP_MV  for i = 0..2  (~200 mV steps in ~700 mV white).
 // Black pedestal is found digitally via GPIO0 on CSYNC-low porch (no ADC).
 // GPIO4/5 share PWM slice 2 (A/B); GPIO6 is slice 3A.
-const uint FLASH_THRESH_PWM_PIN_1 = 10; //9; //4; // black + 1*step
-const uint FLASH_THRESH_PWM_PIN_2 = 11; //8; //5; // black + 2*step
-const uint FLASH_THRESH_PWM_PIN_3 = 22; //10; //6; // black + 3*step
+const uint FLASH_THRESH_PWM_PIN_1 = 11; //10; //9; //4; // black + 1*step
+const uint FLASH_THRESH_PWM_PIN_2 = 22; //11; //8; //5; // black + 2*step
+const uint FLASH_THRESH_PWM_PIN_3 = 23; //22; //10; //6; // black + 3*step
 // Lowest flash-ADC comparator output (thermometer bit 0) - used for black calib.
 const uint FLASH_ADC_BIT0_PIN = 5; //12; //0; // same as RED_ADC_IN_PIN base
 
