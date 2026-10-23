@@ -48,10 +48,24 @@
  * for the encode path. Width and height stay in RAM with the bitmap. */
 bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes);
 void boot_logo_init(uint32_t seconds); /* 0 skips splash; else hold seconds (persisted) */
-/* Expire splash hold (time_us). Call once per line max on Off; composite also polls. */
+/* Expire splash hold (time_us). Once per frame, from dim line 0. */
 void boot_logo_poll_deadline(void);
-/* Logo row bitmap for composite; NULL if row out of range. out_w = row width. */
-const uint8_t *boot_logo_row(uint16_t row, uint16_t *out_w);
+/* Bitmap is final before DVI starts. Hot path reads these directly. */
+extern uint8_t boot_logo_ram[];
+extern uint8_t boot_logo_w;
+extern uint8_t boot_logo_h;
+
+/* Logo row in RAM. NULL if row is past the bitmap. out_w may be NULL. */
+static __force_inline const uint8_t *boot_logo_row(uint16_t row, uint16_t *out_w)
+{
+	if (row >= boot_logo_h) {
+		return NULL;
+	}
+	if (out_w) {
+		*out_w = boot_logo_w;
+	}
+	return boot_logo_ram + (size_t)row * (size_t)boot_logo_w;
+}
 void boot_logo_composite_scanline(uint8_t *dst, uint16_t vis_y, uint16_t width);
 
 /* Hot encode/OSD path: badge RAM + flags. Callers read these directly. */

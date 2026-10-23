@@ -25,9 +25,9 @@ void boot_logo_png_free(void *ptr);
 
 /* Splash plate and custom logo share this bitmap. Splash is 96x14 at the
  * top; custom PNG cropped into BOOT_LOGO_PNG_MAX (96x32). Composite reads RAM. */
-static uint8_t boot_logo_ram[BOOT_LOGO_MAX_PIX];
-static uint8_t boot_logo_w = BOOT_LOGO_SPLASH_W;
-static uint8_t boot_logo_h = BOOT_LOGO_BADGE_H;
+uint8_t boot_logo_ram[BOOT_LOGO_MAX_PIX];
+uint8_t boot_logo_w = BOOT_LOGO_SPLASH_W;
+uint8_t boot_logo_h = BOOT_LOGO_BADGE_H;
 static bool boot_logo_custom = false;
 volatile bool boot_logo_active = false;
 static uint32_t boot_logo_deadline_us = 0;
@@ -529,21 +529,9 @@ void __not_in_flash_func(boot_logo_poll_deadline)(void)
 	}
 }
 
-const uint8_t *__not_in_flash_func(boot_logo_row)(uint16_t row, uint16_t *out_w)
-{
-	if (row >= boot_logo_h) {
-		return NULL;
-	}
-	if (out_w) {
-		*out_w = boot_logo_w;
-	}
-	return boot_logo_ram + (size_t)row * (size_t)boot_logo_w;
-}
-
 void __not_in_flash_func(boot_logo_composite_scanline)(uint8_t *dst, uint16_t vis_y, uint16_t width)
 {
-	/* RGB222 overlay for Off (identity encode) and non-Off bright (RGB332 LUT). */
-	boot_logo_poll_deadline();
+	/* RGB222 overlay for Blend bright and any path that still copies a line. */
 	if (!boot_logo_active) return;
 	if (vis_y < BOOT_LOGO_MARGIN_Y) return;
 	uint16_t row = (uint16_t)(vis_y - BOOT_LOGO_MARGIN_Y);

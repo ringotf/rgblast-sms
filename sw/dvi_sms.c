@@ -189,12 +189,29 @@ static const uint32_t tmds_sym_identity[4] = {
 };
 _Static_assert(RGB222_IDENTITY8_0 == 0x00u && RGB222_IDENTITY8_3 == 0xFFu, "identity endpoints");
 #endif
+_Static_assert(BOOT_LOGO_MARGIN_X + BOOT_LOGO_PNG_MAX_W <= pixels_in_scanline,
+	"logo span fits in a scanline");
 
-/* Identity / 24-bit replicate: RGB222 pixel -> per-channel TMDS symbols
- * (00/55/AA/FF levels; same expand as screenshot REPLICATE). Used for Off
- * bright+dim, Solid bright, and Dim bright. One FB pixel -> one symbol word (pair) when
- * DVI_SYMBOLS_PER_WORD==2. force_inline: body in caller's RAM section.
- */
+/* One RGB222 pixel -> three doubled TMDS words. Locals stay in registers. */
+#define TMDS_IDENTITY_PUT(db, dg, dr, v) \
+	do { \
+		uint _tv = (uint)(v); \
+		*(db)++ = tmds_sym_identity[_tv & 3u]; \
+		*(dg)++ = tmds_sym_identity[(_tv >> 2) & 3u]; \
+		*(dr)++ = tmds_sym_identity[(_tv >> 4) & 3u]; \
+	} while (0)
+
+#define TMDS_IDENTITY_SPAN(db, dg, dr, p, end) \
+	do { \
+		const uint8_t *_p = (p); \
+		const uint8_t *_e = (end); \
+		while (_p != _e) { \
+			TMDS_IDENTITY_PUT(db, dg, dr, *_p++); \
+		} \
+	} while (0)
+
+/* Identity / 24-bit replicate. Off bright+dim, Solid bright, Dim bright.
+ * force_inline: body in the caller's RAM section. */
 static __force_inline void dvi_tmds_encode_rgb222_identity(uint32_t *tmdsbuf, uint pixwidth, const uint8_t *pix)
 {
 #if DVI_SYMBOLS_PER_WORD == 2
@@ -202,16 +219,37 @@ static __force_inline void dvi_tmds_encode_rgb222_identity(uint32_t *tmdsbuf, ui
 	uint32_t *dst_b = tmdsbuf;
 	uint32_t *dst_g = tmdsbuf + words_per_channel;
 	uint32_t *dst_r = tmdsbuf + 2u * words_per_channel;
-	const uint8_t *p = pix;
-	const uint8_t *end = pix + (uint)pixels_in_scanline;
-	do {
-		uint v = *p++;
-		*dst_b++ = tmds_sym_identity[v & 3u];
-		*dst_g++ = tmds_sym_identity[(v >> 2) & 3u];
-		*dst_r++ = tmds_sym_identity[(v >> 4) & 3u];
-	} while (p != end);
+	TMDS_IDENTITY_SPAN(dst_b, dst_g, dst_r, pix, pix + (uint)pixels_in_scanline);
 #else
 	(void)tmdsbuf; (void)pixwidth; (void)pix;
+#endif
+}
+
+/* Bright and Off-dim logo row. Left and right are the plain span. The logo
+ * width tests transparency and writes TMDS directly. No empty_scanline copy. */
+static __force_inline void dvi_tmds_encode_rgb222_identity_logo(uint32_t *tmdsbuf, uint pixwidth,
+	const uint8_t *pix, const uint8_t *logo, uint nlogo)
+{
+#if DVI_SYMBOLS_PER_WORD == 2
+	uint words_per_channel = pixwidth / DVI_SYMBOLS_PER_WORD;
+	uint32_t *dst_b = tmdsbuf;
+	uint32_t *dst_g = tmdsbuf + words_per_channel;
+	uint32_t *dst_r = tmdsbuf + 2u * words_per_channel;
+	const uint8_t *mid = pix + (uint)BOOT_LOGO_MARGIN_X;
+	const uint8_t *after = mid + nlogo;
+
+	TMDS_IDENTITY_SPAN(dst_b, dst_g, dst_r, pix, mid);
+	while (mid != after) {
+		uint8_t s = *logo++;
+		uint v = *mid++;
+		if (s != BOOT_LOGO_TRANSPARENT) {
+			v = s;
+		}
+		TMDS_IDENTITY_PUT(dst_b, dst_g, dst_r, v);
+	}
+	TMDS_IDENTITY_SPAN(dst_b, dst_g, dst_r, after, pix + (uint)pixels_in_scanline);
+#else
+	(void)tmdsbuf; (void)pixwidth; (void)pix; (void)logo; (void)nlogo;
 #endif
 }
 
@@ -921,6 +959,11 @@ void __not_in_flash_func(dvi_poll_dim_encode)(uint8_t *scanbuf1)
 		return;
 	}
 
+	/* Once per frame, on line 0 (above the logo). Not on the bright encode. */
+	if (dim_line_index == 0u && boot_logo_active) {
+		boot_logo_poll_deadline();
+	}
+
 	/* Claim dim TMDS buf BEFORE clearing pending. Blocking claim after clear
 	 * deadlocks prefill when free is empty (core1 waits on dim_job_done). */
 	uint32_t *buf = NULL;
@@ -935,32 +978,32 @@ void __not_in_flash_func(dvi_poll_dim_encode)(uint8_t *scanbuf1)
 
 	/* Dim: Off + Solid use identity TMDS; Dim/Luma dim = RGB888-scaled pal24 LUT
 	 * (OSD rows: same pass + 2-colour white/blue TMDS); Blend still RGB565.
-	 * Solid non-OSD: cached gray fill. Off dim: composite logo/OSD then identity. */
+	 * Solid non-OSD: cached gray fill. Off dim logo: three-stretch identity. */
 	uint32_t id = dim_job_id;
 	dim_job_pending = 0;
 	uint16_t vis_y = (uint16_t)dim_line_index;
 
 	if (mode == (uint32_t)SCANLINE_OFF) {
-		/* Off dim: RGB222 composite logo/OSD then identity (same as bright).
-		 * encode_line8 is free on Off (bright identity does not use it). */
+		/* Off dim logo matches bright: three-stretch identity, no line copy.
+		 * Menu rows still composite into encode_line8. */
 		uint h_active = dim_job_inst->timing->h_active_pixels;
-		const bool logo = boot_logo_active
-			&& vis_y >= (uint16_t)BOOT_LOGO_MARGIN_Y
-			&& vis_y < (uint16_t)(BOOT_LOGO_MARGIN_Y + BOOT_LOGO_PNG_MAX_H);
 		const bool osd = menu_osd_active
 			&& vis_y >= (uint16_t)STATUS_OSD_Y
 			&& vis_y < (uint16_t)(STATUS_OSD_Y + BOOT_LOGO_BADGE_H);
-		if (logo || osd) {
-			memcpy(encode_line8, pix, pixels_in_scanline);
-			if (logo) {
-				boot_logo_composite_scanline(encode_line8, vis_y, sms_pixel_width);
-			}
-			if (osd) {
-				status_osd_composite_scanline(encode_line8, vis_y, sms_pixel_width);
-			}
-			pix = encode_line8;
+		const uint8_t *logo_row = NULL;
+		uint16_t logo_n = 0;
+		if (!osd && boot_logo_active && vis_y >= (uint16_t)BOOT_LOGO_MARGIN_Y) {
+			logo_row = boot_logo_row((uint16_t)(vis_y - (uint16_t)BOOT_LOGO_MARGIN_Y), &logo_n);
 		}
-		dvi_tmds_encode_rgb222_identity(buf, h_active, pix);
+		if (logo_row && logo_n != 0u) {
+			dvi_tmds_encode_rgb222_identity_logo(buf, h_active, pix, logo_row, logo_n);
+		} else if (osd) {
+			memcpy(encode_line8, pix, pixels_in_scanline);
+			status_osd_composite_scanline(encode_line8, vis_y, sms_pixel_width);
+			dvi_tmds_encode_rgb222_identity(buf, h_active, encode_line8);
+		} else {
+			dvi_tmds_encode_rgb222_identity(buf, h_active, pix);
+		}
 	} else if (mode == (uint32_t)SCANLINE_SOLID) {
 		/* Solid dim: precomputed gray TMDS fill (11-step); OSD rows re-encode with flat+badge. */
 		uint h_active = dim_job_inst->timing->h_active_pixels;
@@ -1091,24 +1134,30 @@ static void __dvi_func(dvi_sms_queue_line)(struct dvi_inst *inst, const uint8_t 
 	dim_job_id++;
 	__dmb();
 	dim_job_pending = 1;
-	/* Off/Solid/Dim/Luma bright: RGB222 logo/OSD composite then identity.
-	 * Known-good before one-pass/stamp experiments (logo may still underrun red).
-	 * Dim/Luma dim still get one-pass OSD via dim_pal24_osd on core0.
-	 * Blend bright: same composite then RGB332 LUT. */
-	if (boot_logo_active) {
-		boot_logo_poll_deadline();
-	}
+	/* Off/Solid/Dim/Luma bright logo: three-stretch identity from the framebuffer.
+	 * Menu rows and Blend still composite into empty_scanline, then encode.
+	 * Splash expiry is polled once per frame on dim line 0. */
 	{
 		uint16_t vis_y = (uint16_t)dim_line_index;
 		uint h_active = inst->timing->h_active_pixels;
-		pix = bright_pix_overlay(pix, vis_y);
-		if (scanline_mode == (uint32_t)SCANLINE_OFF
+		const bool identity = scanline_mode == (uint32_t)SCANLINE_OFF
 		    || scanline_mode == (uint32_t)SCANLINE_SOLID
 		    || scanline_mode == (uint32_t)SCANLINE_RGB565_DIM
-		    || scanline_mode == (uint32_t)SCANLINE_RGB565_LUMA) {
-			dvi_tmds_encode_rgb222_identity(bright, h_active, pix);
+		    || scanline_mode == (uint32_t)SCANLINE_RGB565_LUMA;
+		const uint8_t *logo_row = NULL;
+		uint16_t logo_n = 0;
+		if (identity && boot_logo_active && vis_y >= (uint16_t)BOOT_LOGO_MARGIN_Y) {
+			logo_row = boot_logo_row((uint16_t)(vis_y - (uint16_t)BOOT_LOGO_MARGIN_Y), &logo_n);
+		}
+		if (logo_row && logo_n != 0u) {
+			dvi_tmds_encode_rgb222_identity_logo(bright, h_active, pix, logo_row, logo_n);
 		} else {
-			dvi_encode_rgb332_lut_into(pix, bright, h_active, encode_line8);
+			pix = bright_pix_overlay(pix, vis_y);
+			if (identity) {
+				dvi_tmds_encode_rgb222_identity(bright, h_active, pix);
+			} else {
+				dvi_encode_rgb332_lut_into(pix, bright, h_active, encode_line8);
+			}
 		}
 	}
 	if (dvi_pause_req == 1) {
