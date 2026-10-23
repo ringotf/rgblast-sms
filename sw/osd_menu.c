@@ -30,6 +30,8 @@ bool save_config(void);
 void apply_video_rate(bool ntsc, bool mark_dirty);
 void reapply_flash_adc_from_config(void);
 void reapply_csync_from_config(void);
+void apply_sync_delay_from_config(void);
+uint32_t clamp_sync_delay(uint32_t v);
 
 /* Menu cycle indices match scanline_mode_t: Off, Solid, Dim, Luma.
  * Blend (SCANLINE_BLEND) stays in the encode path but is not offered here. */
@@ -115,6 +117,9 @@ static void format_menu_item(uint32_t item, uint32_t scanline, uint32_t intensit
 	} else if (item == MENU_IDX_SYNC_LEVEL) {
 		snprintf(text, text_len, "Sync Level: < %u%% >",
 			(unsigned)current_config.sync_level_pct);
+	} else if (item == MENU_IDX_SYNC_DELAY) {
+		snprintf(text, text_len, "Sync Delay: < %u >",
+			(unsigned)current_config.sync_delay);
 	} else if (item == MENU_IDX_BOOT_LOGO) {
 		if (current_config.boot_logo_sec == 0u) {
 			snprintf(text, text_len, "Boot Logo: < Off >");
@@ -241,6 +246,7 @@ static void reset_all_settings_to_defaults(void)
 #endif
 	reapply_flash_adc_from_config();
 	reapply_csync_from_config();
+	apply_sync_delay_from_config();
 }
 
 /* Hold solid underrun colour across OSD open/close spikes (mask red flicker).
@@ -357,6 +363,7 @@ static bool menu_pending_ntsc = false;
 static int32_t menu_baseline_flash_adc = 0;
 static int32_t menu_baseline_black_lift = 0;
 static uint32_t menu_baseline_sync_pct = 30;
+static uint32_t menu_baseline_sync_delay = 12;
 static uint32_t menu_baseline_boot_logo = 1;
 static uint32_t menu_item = 0;
 /* Defer status_osd_show_menu off the L/R apply tick so mode int can
@@ -429,6 +436,7 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 			menu_baseline_flash_adc = current_config.flash_adc_step_mv;
 			menu_baseline_black_lift = current_config.black_ref_lift_mv;
 			menu_baseline_sync_pct = current_config.sync_level_pct;
+			menu_baseline_sync_delay = current_config.sync_delay;
 			menu_baseline_boot_logo = current_config.boot_logo_sec;
 			menu_item = 0u;
 			menu_osd_refresh_pending = false;
@@ -587,6 +595,7 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 			menu_baseline_flash_adc = current_config.flash_adc_step_mv;
 			menu_baseline_black_lift = current_config.black_ref_lift_mv;
 			menu_baseline_sync_pct = current_config.sync_level_pct;
+			menu_baseline_sync_delay = current_config.sync_delay;
 			menu_baseline_boot_logo = current_config.boot_logo_sec;
 		}
 		if (menu_osd_open_pending || status_osd_menu_open_busy()) {
@@ -616,6 +625,7 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 			|| current_config.flash_adc_step_mv != menu_baseline_flash_adc
 			|| current_config.black_ref_lift_mv != menu_baseline_black_lift
 			|| current_config.sync_level_pct != menu_baseline_sync_pct
+			|| current_config.sync_delay != menu_baseline_sync_delay
 			|| current_config.boot_logo_sec != menu_baseline_boot_logo
 		) {
 			/* Dirty: black underrun, flag hide, save, restore red. */
@@ -664,6 +674,15 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 			}
 			current_config.sync_level_pct = clamp_sync_level_pct((uint32_t)v);
 			reapply_csync_from_config();
+		} else if (menu_item == MENU_IDX_SYNC_DELAY) {
+			uint32_t d = current_config.sync_delay;
+			if (left_pressed) {
+				d = (d == 0u) ? 31u : (d - 1u);
+			} else {
+				d = (d >= 31u) ? 0u : (d + 1u);
+			}
+			current_config.sync_delay = clamp_sync_delay(d);
+			apply_sync_delay_from_config();
 		} else if (menu_item == MENU_IDX_BOOT_LOGO) {
 			uint32_t s = current_config.boot_logo_sec;
 			if (left_pressed) {

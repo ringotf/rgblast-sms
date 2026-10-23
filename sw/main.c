@@ -170,7 +170,7 @@ const uint SYNC_IN_PIN = 12; //25;
 // R/C-filtered PWM -' comparator threshold for CSYNC slicing.
 // GPIO7 = PWM slice 3B (shares slice with FLASH_THRESH_PWM_PIN_3 / GPIO6 = 3A).
 const uint CSYNC_THRESH_PWM_PIN = 10; //23; //7;
-// GP18 reclaimed for 74HC165 /PL (vsync PIO set-pins debug unused).
+// GP18 is 74HC165 Q7 (INPUT_SR_MISO). Vsync PIO set-pins debug stays unused.
 
 // pixel reading
 // const uint RGB_IN_STATUS_OUT_PIN = 28;  // this will have to be disabled with FTDI, not enough pins
@@ -193,7 +193,7 @@ const uint BLUE_NOT_ENABLE_PIN = 22;
 const uint ADC_PIN_COUNT = 3;
 
 const uint NTSC_PAL_PIN = 28; //5; //28;
-const uint PAUSE_PIN = 27; //6;
+// GP27 is open on this board. Console pause is 74HC165 D0 (see pad poll).
 
 
 //const uint SWITCH_DRAIN_PIN = 4;
@@ -221,11 +221,14 @@ const uint SWITCH_B_PIN = 4; //11;
 
 
 
-// SN74HC165 pad mux (parallel-in / serial-out). Pause stays on PAUSE_PIN.
-// Parallel: B=Up C=Down D=Left E=Right F=Btn1 G=Btn2 (A,H unused). Pressed=low.
-const uint PAD_PL_PIN = 18; // /PL load, active low; idle high
-const uint PAD_CP_PIN = 24; // CP clock; idle low, rising edge shifts
-const uint PAD_QH_PIN = 25; // QH serial out via 220R; no pulls
+// SN74HC165 (U2, +5V). GP24 = /PL, GP25 = CP, GP18 = Q7 via 220R.
+// After /PL, Q7 is D7. Sample-then-CP order:
+//   TR, TL, D3, D2, D1, D0, TH, Pause.
+// SMS port: D0 up, D1 down, D2 left, D3 right, TL button1, TR button2.
+// Pressed = low.
+const uint PAD_PL_PIN = 24; // /PL load, active low; idle high
+const uint PAD_CP_PIN = 25; // CP clock; idle low, rising edge shifts
+const uint PAD_QH_PIN = 18; // Q7 serial out via 220R; no pulls
 
 #define VDP_NTSC_MODE 1
 #define VDP_PAL_MODE 0
@@ -692,8 +695,8 @@ static inline void flash_adc_program_init(PIO pio, uint sm, uint offset, uint sa
 */
 
 static inline void vsync_detector_program_init(PIO pio, uint sm, uint offset, uint syncInPin) {
-    // syncInPin only - vsync_detector.pio SET-pin debug lines are commented out;
-    // do not claim a debug GPIO (GP18 is 74HC165 /PL).
+    // syncInPin only - vsync_detector.pio SET-pin debug lines are commented out.
+    // Do not claim GP18 (74HC165 Q7).
     pio_gpio_init(pio, syncInPin);
 
     pio_sm_config c = vsync_detector_program_get_default_config(offset);
@@ -874,6 +877,7 @@ void config_pio()
 
     //hsync_handler_program_init(vidPIO, sm_hsync, offset_hsync_program, SYNC_IN_PIN);
     vsync_detector_program_init(vidPIO, sm_vsync, offset_vsync_program, SYNC_IN_PIN);
+    apply_sync_delay_from_config();
 
     // vsync_detector: ISR = skip-1 (sticky), Y = active lines-1.
     // jmp x-- runs (N+1) times when X starts at N.
@@ -1168,6 +1172,15 @@ uint32_t clamp_sync_level_pct(uint32_t v)
 	return (v / 5u) * 5u;
 }
 
+/* CSYNC-rise stall before irq 0. One count is one 252 MHz clock (~4 ns). */
+uint32_t clamp_sync_delay(uint32_t v)
+{
+	if (v > 31u) {
+		return 31u;
+	}
+	return v;
+}
+
 static uint32_t clamp_boot_logo_sec(uint32_t v)
 {
 	if (v > BOOT_LOGO_SEC_MAX) {
@@ -1225,6 +1238,7 @@ void config_apply_defaults(void)
 	current_config.flash_adc_step_mv = 0;
 	current_config.black_ref_lift_mv = 0;
 	current_config.sync_level_pct = 30u;
+	current_config.sync_delay = 12u;
 	current_config.boot_logo_sec = BOOT_LOGO_SEC_DEFAULT;
 	config_intensity_from_file = false;
 	config_saw_boot_logo_sec = false;
@@ -1241,6 +1255,7 @@ static void config_clamp_values(void)
 	current_config.flash_adc_step_mv = clamp_mv_adj(current_config.flash_adc_step_mv);
 	current_config.black_ref_lift_mv = clamp_mv_adj(current_config.black_ref_lift_mv);
 	current_config.sync_level_pct = clamp_sync_level_pct(current_config.sync_level_pct);
+	current_config.sync_delay = clamp_sync_delay(current_config.sync_delay);
 	current_config.boot_logo_sec = clamp_boot_logo_sec(current_config.boot_logo_sec);
 }
 
@@ -1300,6 +1315,10 @@ static void config_apply_key(const char *key, const char *val)
 	}
 	if (strcmp(key, "sync_level_pct") == 0 || strcmp(key, "sync_level") == 0) {
 		current_config.sync_level_pct = clamp_sync_level_pct((uint32_t)strtoul(val, NULL, 10));
+		return;
+	}
+	if (strcmp(key, "sync_delay") == 0) {
+		current_config.sync_delay = clamp_sync_delay((uint32_t)strtoul(val, NULL, 10));
 		return;
 	}
 	if (strcmp(key, "boot_logo_sec") == 0) {
@@ -1403,6 +1422,8 @@ static bool config_write_file(void)
 		"black_ref_lift_mv=%ld\n"
 		"# sync_level_pct: CSYNC comparator PWM position lo->hi band; 0..100 step 5 (default 30)\n"
 		"sync_level_pct=%u\n"
+		"# sync_delay: clocks after CSYNC rise before the line capture; 0..31 step 1 (default 12)\n"
+		"sync_delay=%u\n"
 		"# boot_logo_sec: splash seconds on HDMI connect; 0=off, 1..30 step 1 (default 5)\n"
 		"# legacy boot_logo / boot_logo_enable: on|1 -> 5s, off|0 -> 0\n"
 		"boot_logo_sec=%u\n",
@@ -1412,6 +1433,7 @@ static bool config_write_file(void)
 		(long)current_config.flash_adc_step_mv,
 		(long)current_config.black_ref_lift_mv,
 		(unsigned)current_config.sync_level_pct,
+		(unsigned)current_config.sync_delay,
 		(unsigned)current_config.boot_logo_sec);
 	if (n <= 0 || (size_t)n >= sizeof(out)) {
 		f_close(&fil);
@@ -1669,9 +1691,14 @@ void toggle_ntsc_pal_mode()
     apply_video_rate(!current_ntsc, true);
 }
 
-/* 74HC165 pad poll: ~1 step per ~16.667 ms (~frame). After /PL load, QH=H first;
- * sample-then-CP x8 yields bits [H,G,F,E,D,C,B,A] in bit0..bit7. Active low presses. */
+/* 74HC165 pad poll: ~1 step per ~16.667 ms (~frame). After /PL load, Q7=D7;
+ * sample-then-CP x8 yields TR,TL,D3,D2,D1,D0,TH,Pause in bit0..bit7.
+ * Active-low presses.
+ *
+ * Back-to-back gpio_put at 252 MHz is only a few ns. That misses the HC
+ * pulse-width minimum and does not show up on a scope. Hold each edge. */
 #define PAD_POLL_INTERVAL_US 16667u
+#define PAD_SR_PULSE_US      10u
 
 typedef enum {
     PAD_SR_LATCH = 0,
@@ -1883,6 +1910,17 @@ void reapply_csync_from_config(void)
 		}
 	}
 	set_pwm_ref(&csync_thresh_pwm, chosen);
+}
+
+/* Rewrite the hblanks `wait 1 gpio [delay]` in place. The SM fetches it
+ * each line, so this takes effect on the next CSYNC rise.
+ * instr_mem is write-only: a read-modify-write always sees 0 and skips the store. */
+void apply_sync_delay_from_config(void)
+{
+	uint32_t delay = clamp_sync_delay(current_config.sync_delay);
+	current_config.sync_delay = delay;
+	uint pc = offset_vsync_program + vsync_detector_offset_vsync_line_delay;
+	vidPIO->instr_mem[pc] = pio_encode_wait_gpio(true, SYNC_IN_PIN) | pio_encode_delay(delay);
 }
 
 // Wait until gpio_get(pin) == want_high, or timeout_us elapses.
@@ -2487,7 +2525,21 @@ static void core0_persist_config_if_due(uint32_t now)
 }
 
 
-/* One 74HC165 / Pause poll step (~frame-rate gated). Hot path: keep inlined. */
+/* One 74HC165 poll step (~frame-rate gated). Hot path: keep inlined. */
+static __force_inline void pad_sr_pulse_low(uint pin)
+{
+	gpio_put(pin, 0);
+	busy_wait_us(PAD_SR_PULSE_US);
+	gpio_put(pin, 1);
+}
+
+static __force_inline void pad_sr_pulse_high(uint pin)
+{
+	gpio_put(pin, 1);
+	busy_wait_us(PAD_SR_PULSE_US);
+	gpio_put(pin, 0);
+}
+
 static __force_inline void pad_poll_step(uint32_t now)
 {
 	if ((int32_t)(now - pad_next_us) < 0) {
@@ -2500,20 +2552,18 @@ static __force_inline void pad_poll_step(uint32_t now)
 		/* L/R only sets a pending value; render it at vblank so the
 		 * PWM update never shares an active-video tick with OSD work. */
 		gpio_put(PAD_CP_PIN, 0);
-		gpio_put(PAD_PL_PIN, 0); /* parallel load */
-		gpio_put(PAD_PL_PIN, 1);
+		pad_sr_pulse_low(PAD_PL_PIN); /* parallel load */
 		pad_bits = 0;
 		pad_shift_i = 0;
 		pad_st = PAD_SR_SHIFT;
 		break;
 
 	case PAD_SR_SHIFT:
-		/* Sample QH, then rising edge on CP. */
+		/* Sample Q7, then a rising edge on CP. */
 		if (gpio_get(PAD_QH_PIN)) {
 			pad_bits |= (uint8_t)(1u << pad_shift_i);
 		}
-		gpio_put(PAD_CP_PIN, 1);
-		gpio_put(PAD_CP_PIN, 0);
+		pad_sr_pulse_high(PAD_CP_PIN);
 		pad_shift_i++;
 		if (pad_shift_i >= 8) {
 			pad_st = PAD_SR_PROCESS;
@@ -2521,17 +2571,16 @@ static __force_inline void pad_poll_step(uint32_t now)
 		break;
 
 	case PAD_SR_PROCESS:
-		/* SN74HC165 is active-low: a zero in each mapped bit means pressed.
-		 * Read only this tick -  defer edge/menu side effects to PAD_SR_APPLY so
-		 * LUT/OSD work does not share a core0 iteration with this SR decode
-		 * (and the preceding dvi_poll_dim_encode) when cycling scanlines. */
-		pad_current.up    = !(pad_bits & (1u << 6)); // bit 6: Up
-		pad_current.down  = !(pad_bits & (1u << 5)); // bit 5: Down
-		pad_current.left  = !(pad_bits & (1u << 4)); // bit 4: Left
-		pad_current.right = !(pad_bits & (1u << 3)); // bit 3: Right
-		pad_current.b1    = !(pad_bits & (1u << 2)); // bit 2: Button 1
-		pad_current.b2    = !(pad_bits & (1u << 1)); // bit 1: Button 2
-		pad_current.pause = !gpio_get(PAUSE_PIN);
+		/* SN74HC165 inputs are active-low: a zero means pressed.
+		 * bit0..7 = TR, TL, D3, D2, D1, D0, TH, Pause.
+		 * TH (bit 6) is the light-gun line, not a menu button. */
+		pad_current.b2    = !(pad_bits & (1u << 0));
+		pad_current.b1    = !(pad_bits & (1u << 1));
+		pad_current.right = !(pad_bits & (1u << 2));
+		pad_current.left  = !(pad_bits & (1u << 3));
+		pad_current.down  = !(pad_bits & (1u << 4));
+		pad_current.up    = !(pad_bits & (1u << 5));
+		pad_current.pause = !(pad_bits & (1u << 7));
 		pad_st = PAD_SR_APPLY;
 
 		pause_pressed = pad_current.pause && !pad_previous.pause;
@@ -2605,15 +2654,12 @@ int main(void)
 
 	sleep_ms(100);
 
-	// Hold pause at power-up -' MSC storage (CDC + picotool reset + drive).
-	// Otherwise normal HDMI / CDC path (USB cable alone must not block DVI).
 	(void)flash_fat_detect_size();
-	gpio_init(PAUSE_PIN);
-	gpio_set_dir(PAUSE_PIN, GPIO_IN);
-	gpio_set_pulls(PAUSE_PIN, true, false);
-	sleep_ms(5);
-	usb_msc_boot_prepare(!gpio_get(PAUSE_PIN));
 
+	/* GP27 is open. Offer the MSC descriptors, then keep them only if a
+	 * host sends SETUP. Console power or a charge-only cable times out
+	 * and the pull-up is bounced so a later plug enumerates CDC only. */
+	usb_msc_boot_prepare(true);
 	tusb_init();
 
 	//stdio_init_all();
@@ -2621,9 +2667,16 @@ int main(void)
 	stdio_usb_init();
 	/* DEBUG_TX/RX on GP0/GP1 - serial via probe without target USB. */
 	stdio_uart_init();
+	if (!usb_msc_host_present(1000)) {
+		usb_msc_boot_prepare(false);
+		tud_disconnect();
+		sleep_ms(20);
+		tud_connect();
+	}
 
 	printf("------------\n");
 	printf("RGBlast SMS\n");
+	printf("USB: %s\n", g_usb_msc_mode ? "MSC" : "HDMI");
 	printf("Flash: %lu bytes, FatFS @ 0x%X (%lu sectors)\n",
 		(unsigned long)flash_fat_detect_size(),
 		(unsigned)flash_fat_base_offset(),
@@ -2631,8 +2684,8 @@ int main(void)
 	printf("------------\n");
 	//fflush(stdout);
 
-	/* Mount FatFS and load/create config.txt before MSC or HDMI so a
-	 * Pause-held MSC boot always exposes defaults on the USB volume. */
+	/* Mount FatFS and load/create config.txt before MSC or HDMI so an
+	 * MSC boot always exposes defaults on the USB volume. */
 	load_config();
 
 
@@ -2698,11 +2751,6 @@ int main(void)
     }
 
     
-    gpio_init(PAUSE_PIN);
-    gpio_set_pulls(PAUSE_PIN, true, false);
-    gpio_set_dir(PAUSE_PIN, GPIO_IN);
-    
-
 	//sleep_ms(1000);
 
     // 1) SYNC_IN digital input (needed for CSYNC activity search + porch gating)

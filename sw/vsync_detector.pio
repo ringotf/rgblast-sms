@@ -54,7 +54,11 @@ skiplines:
     mov x, y
 hblanks:
     wait 0 gpio csync_gpio
-    wait 1 gpio csync_gpio ;[3]
+    ; Delay after CSYNC rise, before irq 0 releases the capture line.
+    ; 0..31 sysclks (~4 ns). [12] is the image default; the menu rewrites
+    ; this instruction's delay field in instr_mem.
+public vsync_line_delay:
+    wait 1 gpio csync_gpio [12]
     irq set 0                   ; release one line capture
     jmp x-- hblanks
 

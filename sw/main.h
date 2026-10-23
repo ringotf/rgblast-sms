@@ -87,13 +87,14 @@ typedef struct {
     int32_t  flash_adc_step_mv; /* offset to base 200 mV step; -100..+100 step 10; default 0 */
     int32_t  black_ref_lift_mv; /* offset to base 100 mV black lift; -100..+100 step 10; default 0 */
     uint32_t sync_level_pct;    /* CSYNC PWM lo->hi percent; 0..100 step 5; default 30 */
+    uint32_t sync_delay;        /* CSYNC-rise stall before line capture; 0..31 step 1; default 12 */
     uint32_t boot_logo_sec;     /* splash seconds; 0=off, 1..30; default 5 */
 } Config;
 
 extern Config current_config;
 
 /* Primary persistence: FatFS MSC file config.txt (scanlines / intensity / rate /
- * flash_adc_step_mv / black_ref_lift_mv / sync_level_pct / boot_logo_sec).
+ * flash_adc_step_mv / black_ref_lift_mv / sync_level_pct / sync_delay / boot_logo_sec).
  * Missing/corrupt file -> apply_defaults (scanlines=0) and rewrite config.txt. */
 
 
@@ -136,11 +137,13 @@ void capture_thaw_fb(void);
 uint32_t clamp_intensity_pct(uint32_t v);
 int32_t clamp_mv_adj(int32_t v);
 uint32_t clamp_sync_level_pct(uint32_t v);
+uint32_t clamp_sync_delay(uint32_t v);
 void config_apply_defaults(void);
 bool save_config(void);
 void apply_video_rate(bool ntsc, bool mark_dirty);
 void reapply_flash_adc_from_config(void);
 void reapply_csync_from_config(void);
+void apply_sync_delay_from_config(void);
 
 extern volatile bool scanline_cfg_dirty;
 extern uint32_t scanline_cfg_dirty_at;
