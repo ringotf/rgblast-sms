@@ -1,32 +1,49 @@
 # RGBlast - RGB + Audio To HDMI For Sega Master System & Genesis/Mega Drive
 
-- Master System : (See "sms" branch) - Work in progress! 
-- Genesis/Mega Drive : (See "md" branch)  - Work in progress! 
+- Sega Master System : (See "sms" branch) - Work in progress! 
+- Sega Genesis/Mega Drive : (See "md" branch)  - Work in progress! 
 
 ## Description
 
 The original RGBlast project was a 2-bit flash analog-to-digital converter RP2040-based video capture for the Sega Mega-Drive/Genesis... which is ideal for capturing the RGB222 video signals from the Sega Master System!
 
-This prototype has been updated so that instead of using 9 comparators (3 per RGB channel), the channels are multiplexed and switched mid-pixel for sampling so only 3 comparators are used with 3 SPDT analog switches.
+This SMS variant has been updated to multiplex the RGB channels and reduce the number of comparators required from 9 to only 3.
+Designed to replace the original RF Module.
+Micro-HDMI so no case mods required, but room for full-size HDMI if preferred.
 
 ## Features
 
-- RGB222 Video Capture
+- RGB222 Capture to 24-Bit RGB888 DVI Output
+- Onscreen Menu Options (See below).
 - Mono Audio Capture
-- HDMI output using [ikjordan PicoDVI fork](https://github.com/ikjordan/picodvi)
+- DVI/HDMI output using [ikjordan PicoDVI fork](https://github.com/ikjordan/picodvi)
 
-## To-Do
+## Onscreen Menu Options
 
-- Update schematics
-- Fix wobbly vertical lines
-- 50/60hz switch?
-- Design PCB
-- ???
+Onscreen Menu is activated by pressing "Pause + 1 + 2". 
+Options are saved to "config.txt" on USB drive, and a custom boot logo can be used with a "logo.png" image up to 96x32.
+
+- Scanlines
+    - Off - No scanlines (Default).
+    - Solid - Vary from black to white
+    - Dim - % Linear dimming to black of the pixel above
+    - Luma - % Luma dimming to black of the pixel above
+- Fine Tuning
+    - ADC Step +/- 100mv - Step size between RGB levels.
+    - Black Lift +/- 100mv - Adjusts initial offset above black level before first step.
+    - Sync Level 0-100% - Level for csync comparison from black level 0% to sync tip 100%.
+    - Sync Delay 0-31 - Number of delay cycles after sync before first pixel capture.
+- Boot Logo - Off-30s - How long boot logo is shown in top-left corner, customisable (see above).
+- Reset To Default - Reset all options to default values.
 
 ## Demo Video
 
-
 [<img src="images/video_thumb.jpg" width="400">](https://youtube.com/shorts/fzoDApS1l0w)
+
+## Schematics
+Schematics can be found in [circuit-schematics/rgblast-sms.pdf](circuit-schematics/rgblast-sms.pdf)
+
+[<img src="images/rgblast-sms-schematics.png" width="800">](circuit-schematics/rgblast-sms.pdf)
 
 
 
