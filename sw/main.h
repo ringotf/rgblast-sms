@@ -56,7 +56,7 @@ extern volatile uint16_t sms_v_lines_to_skip;
 #define sms_audio_pin 29 //28 //SWAPPED TO TEST NOISE
 #define AUDIO_ADC_LEFT_INPUT 3 //2 //SWAPPED TO TEST NOISE
 
-// TODO: confirm right audio pin (GPIO + ADC input). Former black-ref GPIO29/ADC3 is a candidate only.
+// TODO: confirm right audio pin (GPIO + ADC input). GP29/ADC3 is the left input.
 #define sms_audio_right_pin 28 //29 //SWAPPED TO TEST NOISE
 #define AUDIO_ADC_RIGHT_INPUT 2 //3 //SWAPPED TO TEST NOISE
 #define AUDIO_RIGHT_PIN_VALID 0

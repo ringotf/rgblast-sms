@@ -168,7 +168,7 @@ const uint SYNC_IN_PIN = 12; //25;
 // Analog CSYNC into the comparator (no longer ADC-sampled for calib).
 //const uint CSYNC_ANALOG_PIN = 27; // was ADC1; free for other use once unrouted
 // R/C-filtered PWM -' comparator threshold for CSYNC slicing.
-// GPIO7 = PWM slice 3B (shares slice with FLASH_THRESH_PWM_PIN_3 / GPIO6 = 3A).
+// GPIO10 = PWM slice 5A (shares slice with FLASH_THRESH_PWM_PIN_1 / GPIO11 = 5B).
 const uint CSYNC_THRESH_PWM_PIN = 10; //23; //7;
 // GP18 is 74HC165 Q7 (INPUT_SR_MISO). Vsync PIO set-pins debug stays unused.
 
@@ -201,8 +201,8 @@ const uint NTSC_PAL_PIN = 28; //5; //28;
 
 // Flash-ADC threshold PWMs (R/C filtered) - replace resistor ladder rungs.
 // V[i] = Vblack + (i+1)*FLASH_ADC_STEP_MV  for i = 0..2  (~200 mV steps in ~700 mV white).
-// Black pedestal is found digitally via GPIO0 on CSYNC-low porch (no ADC).
-// GPIO4/5 share PWM slice 2 (A/B); GPIO6 is slice 3A.
+// Black pedestal is found digitally via GPIO5 (FLASH_ADC_BIT0_PIN) on CSYNC-low porch (no ADC).
+// GPIO10/11 share PWM slice 5 (A/B); GPIO22/23 share PWM slice 3 (A/B).
 const uint FLASH_THRESH_PWM_PIN_1 = 11; //10; //9; //4; // black + 1*step
 const uint FLASH_THRESH_PWM_PIN_2 = 22; //11; //8; //5; // black + 2*step
 const uint FLASH_THRESH_PWM_PIN_3 = 23; //22; //10; //6; // black + 3*step
@@ -2117,7 +2117,7 @@ static void rgb_switches_select_green_for_calib(void)
 	gpio_put(SWITCH_B_PIN, 0);
 }
 
-// Digital black search: find lowest flash rung PWM where porch GPIO0 is always 0
+// Digital black search: find lowest flash rung PWM where porch GPIO5 is always 0
 // over ~1 -2 frames. Apply fixed 200 mV steps + margin into 0.7 V p-p envelope.
 // Requires CSYNC threshold already calibrated and SYNC_IN working.
 // BLACK_CALIB_BINSEARCH: 1 = bisect from 1.65 V; 0 = coarse/fine sweep from 0.
@@ -2126,7 +2126,7 @@ static void calibrate_flash_adc_thresholds_digital(void)
 	printf("%s: Calibrating flash-ADC black (porch always-0)...\n", __func__);
 
 	rgb_switches_select_green_for_calib();
-	// Brief settle for switch + analog path before sampling GPIO0.
+	// Brief settle for switch + analog path before sampling GPIO5.
 	busy_wait_us(PWM_REF_SETTLE_US);
 
 	// Comparator bit0 as digital input for calib (PIO will reconfigure later).
@@ -2186,7 +2186,7 @@ static void calibrate_flash_adc_thresholds_digital(void)
 		}
 	}
 #else
-	// Coarse sweep low -' high: first level where porch GPIO0 is always 0.
+	// Coarse sweep low -' high: first level where porch GPIO5 is always 0.
 	for (uint32_t lvl = pwm_min_level; lvl <= (uint32_t)pwm_wrap_target; lvl += BLACK_CALIB_PWM_STEP_COARSE) {
 		set_pwm_ref(&flash_thresh_pwm[0], (uint16_t)lvl);
 		busy_wait_us(PWM_REF_SETTLE_US);
@@ -2248,9 +2248,9 @@ static void calibrate_flash_adc_thresholds_digital(void)
 }
 
 // Init all R/C-filtered PWM refs in one go:
-//   GPIO4/5/6 - flash-ADC thresholds (from black_mv)
-//   GPIO7     - CSYNC comparator threshold (from csync_mid_mv)
-// Slices: 4+5 -' slice 2; 6+7 -' slice 3.
+//   GPIO11/22/23 - flash-ADC thresholds (from black_mv)
+//   GPIO10       - CSYNC comparator threshold (from csync_mid_mv)
+// Slices: 10+11 -> slice 5; 22+23 -> slice 3.
 // Call with provisional values; digital calib re-applies after SYNC_IN is live.
 void config_ref_pwms(uint32_t csync_mid_mv, uint32_t black_mv)
 {
@@ -2755,8 +2755,8 @@ int main(void)
 
     // 1) SYNC_IN digital input (needed for CSYNC activity search + porch gating)
     // 2) Bring up ref PWMs with provisional defaults
-    // 3) Digital CSYNC threshold search (PWM7 via SYNC_IN activity)
-    // 4) Digital black / flash search (PWM4/5/6 via GPIO0 always-0 on CSYNC-low porch)
+    // 3) Digital CSYNC threshold search (GPIO10 PWM via SYNC_IN activity)
+    // 4) Digital black / flash search (GPIO11/22/23 PWM via GPIO5 always-0 on CSYNC-low porch)
     //gpio_init(CSYNC_ANALOG_PIN);
     //gpio_set_pulls(CSYNC_ANALOG_PIN, false, true);
 

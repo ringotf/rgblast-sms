@@ -1,4 +1,4 @@
-; Digital CSYNC from external comparator (threshold PWM on GPIO23 R/C).
+; Digital CSYNC from external comparator (threshold PWM on GPIO10 R/C).
 ; wait gpio N is an absolute pin baked into the program — must match SYNC_IN_PIN (12).
 ; Polarity: HIGH = active video, LOW = blanking / sync tip.
 ;;

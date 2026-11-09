@@ -13,8 +13,8 @@ Micro-HDMI so no case mods required, but room for full-size HDMI if preferred.
 
 ## Features
 
-- RGB222 Capture to 24-Bit RGB888 DVI Output
-- Onscreen Menu Options (See below).
+- RGB222 Capture to 24-Bit RGB888
+- Onscreen Menu Options (See below)
 - Mono Audio Capture
 - DVI/HDMI output using [ikjordan PicoDVI fork](https://github.com/ikjordan/picodvi)
 
@@ -25,9 +25,10 @@ Options are saved to "config.txt" on USB drive, and a custom boot logo can be us
 
 - Scanlines
     - Off - No scanlines (Default).
-    - Solid - Vary from black to white
-    - Dim - % Linear dimming to black of the pixel above
-    - Luma - % Luma dimming to black of the pixel above
+    - Solid - Vary from black to white.
+    - Dim - % Scale each RGB channel of the pixel on the line above towards black.
+    - Luma - % Scale by brightness of the pixel on the line above (Essentially same as 'Dim').
+    - Intensity - Variable adjustment of the current scanline effect.
 - Fine Tuning
     - ADC Step +/- 100mv - Step size between RGB levels.
     - Black Lift +/- 100mv - Adjusts initial offset above black level before first step.
@@ -45,6 +46,28 @@ Schematics can be found in [circuit-schematics/rgblast-sms.pdf](circuit-schemati
 
 [<img src="images/rgblast-sms-schematics.png" width="800">](circuit-schematics/rgblast-sms.pdf)
 
+## Installation
+
+RF Module replacment installation steps for Sega Master System:
+
+1. Remove SMS motherboard from case.
+1. Desolder RF Module from SMS motherboard.
+1. Place header pins in holes left by RF module.
+1. Place RGBlast-SMS PCB on header pins, solder to the top of the PCB, but *do not solder underneath* the SMS motherboard yet!
+1. Remove RGBlast-SMS PCB, place header pins for the Pro-Micro RP2040 pico.
+1. Place the Pro-Micro RP2040 on header pins and solder in place on both sides.
+1. Insert HDMI cable to the connector, insert usb cable to the Pro-Micro Pico, ensure the testcard image shows on screen.
+1. Place the Assembled PCB on the SMS motherboard.
+1. Turn the SMS motherboard upside and solder the header pins in place.
+1. Solder wires for the required connections:
+    1. R/G/B/SYnc to the outputs from CXA1145.
+    1. For PAL60 mode, lift pin 57 on the 315-5246 VDP from the motherboard, and solder the pin on the IC to PAL pad on RGBlast-SMS PCB.
+    1. Pause (PS) to pull-up resistor near pause button.
+    1. D0/1/2/3 TL/TR/TH to relevant pins on 315-5216/315-5237 I/O Controller for Controller 1 Up/Down/Left/Right/TL/TR/TH.
+1. Install the SMS motherboard in the case.
+1. Connect the SMS power and HDMI, turn on and ensure the video output works.
+1. Check On-Screen Menu shows when holding Pause + Button 1 + Button 2 together.
+1. Use On-Screen Menu to fine-tune any picture problems. [sverx's 240p test suite](https://github.com/sverx/SMSTestSuite) has useful video tests to calibrate settings. Sync Delay is most likely to need tweaking up/down depending on length of wires on the RGB/Sync connections.
 
 
 ----
