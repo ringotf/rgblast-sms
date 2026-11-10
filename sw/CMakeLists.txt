@@ -49,8 +49,16 @@ set(project_name_md_pal60 RGBLAST_MD_PAL60)
 # Single source of truth for UF2 binary-info + OSD firmware version (X.Y.Z).
 set(RGBLAST_SMS_VERSION "0.1.1")
 
+# Bluepad32 5.0.0-beta0 vendors BTstack 1.8. The SDK copy is 1.6.2.
+set(PICO_BTSTACK_PATH ${CMAKE_CURRENT_LIST_DIR}/third_party/bluepad32/external/btstack CACHE PATH "Bluepad32 BTstack" FORCE)
+
 # Initialise the Raspberry Pi Pico SDK
 pico_sdk_init()
+
+set(BLUEPAD32_SRC ${CMAKE_CURRENT_LIST_DIR}/third_party/bluepad32)
+add_subdirectory(${BLUEPAD32_SRC}/src/components/bluepad32 ${CMAKE_CURRENT_BINARY_DIR}/bluepad32)
+target_include_directories(bluepad32 PUBLIC ${CMAKE_CURRENT_LIST_DIR}/md_bt)
+target_compile_definitions(bluepad32 PUBLIC ENABLE_BLE=1 ENABLE_CLASSIC=1)
 
 
 #set(PICO_STACK_SIZE 12288)
@@ -197,7 +205,23 @@ pico_generate_pio_header(${project_name_pal60} ${CMAKE_CURRENT_LIST_DIR}/pio_the
 # MD targets still compile main.c, which includes the SMS PIO headers.
 # Capture itself uses the 8-bit program and vsync_detector_md.pio (CSYNC on GPIO34).
 foreach(_t ${project_name_md_ntsc} ${project_name_md_pal} ${project_name_md_pal60})
-  target_sources(${_t} PRIVATE ${CMAKE_CURRENT_LIST_DIR}/md_capture.c)
+  target_sources(${_t} PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}/md_capture.c
+    ${CMAKE_CURRENT_LIST_DIR}/md_bt.c
+  )
+  target_include_directories(${_t} PRIVATE ${CMAKE_CURRENT_LIST_DIR}/md_bt)
+  # Two 4 KiB banks in the spare gap, ending where FatFS starts at 0x600000.
+  target_compile_definitions(${_t} PRIVATE
+    PICO_FLASH_BANK_STORAGE_OFFSET=0x5FE000
+    PICO_FLASH_BANK_TOTAL_SIZE=8192
+  )
+  target_link_libraries(${_t}
+    bluepad32
+    pico_cyw43_arch_none
+    pico_btstack_ble
+    pico_btstack_classic
+    pico_btstack_cyw43
+  )
   pico_generate_pio_header(${_t} ${CMAKE_CURRENT_LIST_DIR}/vsync_detector.pio)
   pico_generate_pio_header(${_t} ${CMAKE_CURRENT_LIST_DIR}/vsync_detector_md.pio)
   pico_generate_pio_header(${_t} ${CMAKE_CURRENT_LIST_DIR}/pio_6bpp_color_read.pio)
@@ -208,13 +232,16 @@ endforeach()
 
 #pico_generate_pio_header(${project_name_pal} ${CMAKE_CURRENT_LIST_DIR}/flash_adc.pio)
 
-# Required for DVI scanbuf timing (XIP was too slow → red timing lines).
+# SMS: whole image in SRAM. An XIP scanbuf missed the line deadline (red lines).
 pico_set_binary_type(${project_name_ntsc} copy_to_ram)
 pico_set_binary_type(${project_name_pal} copy_to_ram)
 pico_set_binary_type(${project_name_pal60} copy_to_ram)
-pico_set_binary_type(${project_name_md_ntsc} copy_to_ram)
-pico_set_binary_type(${project_name_md_pal} copy_to_ram)
-pico_set_binary_type(${project_name_md_pal60} copy_to_ram)
+# MD: execute from flash. The 24bpp scanout, DMA IRQ, TMDS encode, and audio
+# fill are .time_critical (RAM). Bluepad32 plus the 24bpp framebuffer do not
+# both fit if the Bluetooth stack is copied into SRAM.
+pico_set_binary_type(${project_name_md_ntsc} default)
+pico_set_binary_type(${project_name_md_pal} default)
+pico_set_binary_type(${project_name_md_pal60} default)
 
 # Add the standard include files to the build
 foreach(_t ${project_name_ntsc} ${project_name_pal} ${project_name_pal60} ${project_name_md_ntsc} ${project_name_md_pal} ${project_name_md_pal60})

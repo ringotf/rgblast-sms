@@ -306,6 +306,7 @@ void __dvi_func(dvi_scanbuf_main_16bpp)(struct dvi_inst *inst) {
 /* Half-resolution line (640/2). The 24bpp encoder pixel-doubles this to the full HDMI line.
  * Geometry is passed in so this file does not include main.h (SMS and MD share libdvi). */
 static uint32_t md_pad_line[320];
+md_osd_prepare_fn md_osd_prepare_line_fn;
 
 void __dvi_func(dvi_scanbuf_main_24bpp_noqueue_md)(struct dvi_inst *inst, uint32_t *scanbuf,
 		uint16_t capture_stride, uint16_t v_skip, uint16_t pixel_width,
@@ -343,6 +344,9 @@ void __dvi_func(dvi_scanbuf_main_24bpp_noqueue_md)(struct dvi_inst *inst, uint32
 					md_pad_line[pixels_border + c] = src[c];
 				}
 				row = md_pad_line;
+			}
+			if (md_osd_prepare_line_fn) {
+				row = md_osd_prepare_line_fn(row, (uint16_t)(y - header_scanlines), h_pixels);
 			}
 			frame_tail = false;
 		} else if (!frame_tail) {

@@ -61,6 +61,9 @@ void osd_menu_ur_mask_service(uint32_t now);
 /* Per main-loop iter: ACTIVE->blank edge drives LUT rebuild / menu open / glyph refresh. */
 void osd_menu_frame_tick(bool dvi_in_active);
 
+/* Paint the first menu row and leave it visible. No pad, no splash. */
+void osd_menu_pin_open(void);
+
 /* PAD_SR_APPLY: open chord, navigate, live L/R, close+save. */
 void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 	bool pause_pressed, bool b1_pressed, bool b2_pressed,

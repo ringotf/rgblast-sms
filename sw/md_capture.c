@@ -5,7 +5,9 @@
 #include <stdio.h>
 
 #include "pico/stdlib.h"
+#include "pico/stdio_uart.h"
 #include "pico/multicore.h"
+#include "hardware/uart.h"
 #include "hardware/clocks.h"
 #include "hardware/vreg.h"
 #include "hardware/pio.h"
@@ -17,6 +19,9 @@
 #include "libdvi/dvi_serialiser.h"
 #include "libdvi/dvi_timing.h"
 #include "main.h"
+#include "boot_logo.h"
+#include "osd_menu.h"
+#include "md_bt.h"
 
 #include "vsync_detector_md.pio.h"
 #include "pio_8bit_color_read.pio.h"
@@ -500,8 +505,74 @@ static void pio_start(void)
 	pio_sm_set_enabled(vidPIO, sm_sync, true);
 }
 
+/* RGB222 badge pixel: R in bits 5:4, G in 3:2, B in 1:0. Expand each 2-bit
+ * channel to 00/55/AA/FF so it matches an 8-bit TMDS level. */
+static inline uint8_t pix6_to_u8(uint8_t pix, unsigned shift)
+{
+	return (uint8_t)(((pix >> shift) & 3u) * 0x55u);
+}
+
+static uint32_t md_osd_line[320];
+
+/* Called every HDMI line from the RAM scanout. Keep the copy here so it does
+ * not call a flash memcpy on the menu rows. */
+const uint32_t *__not_in_flash_func(md_osd_prepare_line)(const uint32_t *src, uint16_t vis_y, uint16_t width)
+{
+	uint16_t row;
+	uint16_t lo;
+	uint16_t hi;
+	uint16_t n;
+	const uint8_t *badge;
+	uint32_t *out;
+
+	if (!menu_osd_active || vis_y < STATUS_OSD_Y) {
+		return src;
+	}
+	row = (uint16_t)(vis_y - STATUS_OSD_Y);
+	if (row >= BOOT_LOGO_BADGE_H) {
+		return src;
+	}
+	if (width > 320u) {
+		width = 320u;
+	}
+	for (uint16_t i = 0; i < width; i++) {
+		md_osd_line[i] = src[i];
+	}
+
+	if (BOOT_LOGO_MARGIN_X >= width) {
+		return md_osd_line;
+	}
+	lo = menu_osd_chamfer_lo(row);
+	hi = (uint16_t)(BOOT_LOGO_BADGE_W - lo);
+	if (hi <= lo) {
+		return md_osd_line;
+	}
+	n = (uint16_t)(hi - lo);
+	if ((uint32_t)BOOT_LOGO_MARGIN_X + lo + n > width) {
+		if ((uint32_t)BOOT_LOGO_MARGIN_X + lo >= width) {
+			return md_osd_line;
+		}
+		n = (uint16_t)(width - BOOT_LOGO_MARGIN_X - lo);
+	}
+	badge = menu_badge[row] + lo;
+	out = md_osd_line + BOOT_LOGO_MARGIN_X + lo;
+	for (uint16_t i = 0; i < n; i++) {
+		uint8_t p = badge[i];
+		if (p == BOOT_LOGO_TRANSPARENT) {
+			continue;
+		}
+		out[i] = ((uint32_t)pix6_to_u8(p, 4) << 16)
+			| ((uint32_t)pix6_to_u8(p, 2) << 8)
+			| pix6_to_u8(p, 0);
+	}
+	return md_osd_line;
+}
+
 static void core1_main(void)
 {
+	md_osd_prepare_line_fn = md_osd_prepare_line;
+	printf("boot: core1 dvi_init\n");
+	stdio_flush();
 	dvi0.timing = &DVI_TIMING;
 	dvi0.ser_cfg = md_dvi_conf;
 	dvi0.vertical_repeat = DVI_VERTICAL_REPEAT_SMS;
@@ -521,8 +592,11 @@ static void core1_main(void)
 
 	dvi0.vertical_repeat = DVI_VERTICAL_REPEAT_SMS;
 	dvi_register_irqs_this_core(&dvi0, DVI_DMA_IRQ);
+	printf("boot: core1 dvi_start\n");
+	stdio_flush();
 	dvi_start(&dvi0);
 	printf("%s: starting direct 24bpp scanout\n", __func__);
+	stdio_flush();
 	dvi_scanbuf_main_24bpp_noqueue_md(&dvi0, md_image,
 		md_pixels_in_scanline, md_v_lines_to_skip, md_pixel_width,
 		md_pixel_height, md_pixel_x_offset_dvi);
@@ -535,12 +609,16 @@ void md_capture_run(void)
 	set_sys_clock_khz(DVI_TIMING.bit_clk_khz, true);
 
 	sleep_ms(100);
+	/* TX only. GPIO1 stays free; a floating RX would spam the UART IRQ. */
+	stdio_uart_init_full(uart0, 115200, 0, -1);
 	stdio_usb_init();
-	sleep_ms(1500);
 	printf("---------------\n");
 	printf("RGBlast Genesis\n");
+	printf("UART0 TX GPIO0 115200\n");
 	printf("24bpp capture, direct TMDS\n");
-	printf("---------------\n");
+	stdio_flush();
+	sleep_ms(1500);
+	printf("boot: after usb wait\n");
 
 	gpio_init(MD_LED_PIN);
 	gpio_set_dir(MD_LED_PIN, GPIO_OUT);
@@ -561,6 +639,10 @@ void md_capture_run(void)
 	gpio_set_dir(PAUSE_PIN, GPIO_IN);
 
 	for (uint p = 0; p < 9; p++) {
+		/* GPIO0 is UART0 TX. GPIO4-7 are the CYW43439 bus. GPIO8 is the pair switch. */
+		if (p == 0 || (p >= 4 && p <= 8)) {
+			continue;
+		}
 		gpio_set_pulls(p, false, true);
 	}
 
@@ -587,10 +669,28 @@ void md_capture_run(void)
 	pio_start();
 	sleep_ms(10);
 
+	printf("boot: capture running\n");
+	stdio_flush();
+
+	/* Splash stays off. First menu row stays on the bottom of the picture. */
+	config_apply_defaults();
+	printf("boot: config defaults\n");
+	stdio_flush();
+	osd_menu_pin_open();
+	printf("%s: OSD menu pinned\n", __func__);
+	stdio_flush();
+
+	printf("boot: launching core1\n");
+	stdio_flush();
 	multicore_reset_core1();
 	multicore_launch_core1(core1_main);
+	printf("boot: core0 bluepad32\n");
+	stdio_flush();
 
 	gpio_put(MD_LED_PIN, 1);
+	md_bt_start();
+	printf("boot: core0 idle\n");
+	stdio_flush();
 	while (1) {
 		tight_loop_contents();
 	}

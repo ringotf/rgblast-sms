@@ -24,8 +24,11 @@ void boot_logo_png_free(void *ptr);
 #define BOOT_LOGO_SPLASH_W (BOOT_LOGO_SPLASH_CELLS * BOOT_LOGO_ADVANCE + 2 * BOOT_LOGO_PAD_X)
 
 /* Splash plate and custom logo share this bitmap. Splash is 96x14 at the
- * top; custom PNG cropped into BOOT_LOGO_PNG_MAX (96x32). Composite reads RAM. */
+ * top; custom PNG cropped into BOOT_LOGO_PNG_MAX (96x32). Composite reads RAM.
+ * MD keeps menu_badge only; the splash buffer is not linked. */
+#ifndef CONSOLE_MD
 uint8_t boot_logo_ram[BOOT_LOGO_MAX_PIX];
+#endif
 uint8_t boot_logo_w = BOOT_LOGO_SPLASH_W;
 uint8_t boot_logo_h = BOOT_LOGO_BADGE_H;
 static bool boot_logo_custom = false;
@@ -36,7 +39,11 @@ uint8_t menu_badge[BOOT_LOGO_BADGE_H][BOOT_LOGO_BADGE_W];
 volatile bool menu_osd_active = false;
 static uint8_t logo_draw_max_h = BOOT_LOGO_BADGE_H;
 /* Flat so the splash plate and the 216-wide menu badge can share the painter. */
+#ifndef CONSOLE_MD
 static uint8_t *logo_pix = boot_logo_ram;
+#else
+static uint8_t *logo_pix;
+#endif
 static int logo_pix_w = BOOT_LOGO_SPLASH_W;
 
 _Static_assert(BOOT_LOGO_SPLASH_W <= BOOT_LOGO_PNG_MAX_W, "splash wider than logo ram");
@@ -147,12 +154,15 @@ static void logo_pngle_release(pngle_t *pngle)
 
 static void logo_bind_splash(void)
 {
+#ifndef CONSOLE_MD
 	logo_bind(boot_logo_ram, BOOT_LOGO_SPLASH_W, BOOT_LOGO_BADGE_H);
+#endif
 }
 
 /* Copy decoded pixels out of IMAGE_DATA before capture reuses that buffer. */
 static void logo_use_ram(uint16_t w, uint16_t h, const uint8_t *pix)
 {
+#ifndef CONSOLE_MD
 	size_t n = (size_t)w * (size_t)h;
 	if (!pix || w == 0 || h == 0 || n > BOOT_LOGO_MAX_PIX) {
 		return;
@@ -161,6 +171,11 @@ static void logo_use_ram(uint16_t w, uint16_t h, const uint8_t *pix)
 	boot_logo_w = (uint8_t)w;
 	boot_logo_h = (uint8_t)h;
 	boot_logo_custom = true;
+#else
+	(void)w;
+	(void)h;
+	(void)pix;
+#endif
 }
 
 static inline uint8_t rgb888_to_pix6(uint8_t r, uint8_t g, uint8_t b)
@@ -231,6 +246,7 @@ static void logo_draw_string(int x0, int y0, const char *s, uint8_t pix6)
 
 static void logo_draw_procedural(void)
 {
+#ifndef CONSOLE_MD
 	logo_bind_splash();
 	memset(boot_logo_ram, BOOT_LOGO_TRANSPARENT, (size_t)BOOT_LOGO_BADGE_H * (size_t)BOOT_LOGO_SPLASH_W);
 	boot_logo_w = BOOT_LOGO_SPLASH_W;
@@ -244,6 +260,7 @@ static void logo_draw_procedural(void)
 	logo_draw_char(tx + 2 * a, ty, 'B', PIX6_BLUE);
 	logo_draw_string(tx + 3 * a, ty, "last", PIX6_WHITE);
 	logo_draw_string(tx + 8 * a, ty, "SMS", PIX6_WHITE);
+#endif
 }
 
 typedef struct {

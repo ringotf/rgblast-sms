@@ -113,6 +113,8 @@ void dvi_set_underrun_rgb(uint8_t r, uint8_t g, uint8_t b)
  * blits a precomputed identity-TMDS strip onto a black ping-pong line for the
  * glyph band (STATUS_OSD_Y + PAD_Y .. + FONT_H). Keeps black underrun elsewhere.
  * ~15.4 KiB BSS (8x80x3 strips + 2 full lines); leaves DVI_N_TMDS_BUFFERS=6.
+ * MD never arms this (no FatFS dump). The strips stay out of that link so the
+ * 24 bpp frame still leaves a heap for dvi_init's TMDS buffers.
  */
 #define UR_OSD_STRIP_W    80u
 #define UR_OSD_ROWS       ((uint)BOOT_LOGO_FONT_H)
@@ -121,11 +123,14 @@ void dvi_set_underrun_rgb(uint8_t r, uint8_t g, uint8_t b)
 #define UR_OSD_WORDS_CH   320u
 #define UR_OSD_LINE_WORDS (UR_OSD_WORDS_CH * 3u)
 
+#if !CONSOLE_MD
 static uint32_t ur_osd_strip[UR_OSD_ROWS][UR_OSD_STRIP_W * 3u] __attribute__((aligned(8)));
 static uint32_t ur_osd_ping[2][UR_OSD_LINE_WORDS] __attribute__((aligned(8)));
 static volatile uint32_t ur_osd_armed;
 static uint8_t ur_osd_ping_sel;
+#endif
 
+#if !CONSOLE_MD
 static void ur_osd_fill_line_solid(uint32_t *dst)
 {
 #if DVI_SYMBOLS_PER_WORD == 2
@@ -169,6 +174,7 @@ static void ur_osd_draw_text_row(uint8_t *line, uint glyph_row, const char *text
 		x += (uint)BOOT_LOGO_ADVANCE;
 	}
 }
+#endif
 
 /* Off-mode identity: 2-bit channel -> 8-bit bit-replicate then TMDS table.
  * 00->0x00, 01->0x55, 10->0xAA, 11->0xFF. tmds_table is 6-bit (level~idx<<2),
@@ -386,6 +392,7 @@ static __force_inline void dvi_tmds_stamp_logo_span(uint32_t *tmdsbuf, uint pixw
 
 #endif
 
+#if !CONSOLE_MD
 void dvi_sms_underrun_osd_arm(void)
 {
 #if DVI_SYMBOLS_PER_WORD == 2
@@ -466,6 +473,21 @@ const uint32_t *__not_in_flash_func(dvi_sms_underrun_osd_tmds)(uint v_ctr)
 	return NULL;
 #endif
 }
+#else
+void dvi_sms_underrun_osd_arm(void)
+{
+}
+
+void dvi_sms_underrun_osd_disarm(void)
+{
+}
+
+const uint32_t *__not_in_flash_func(dvi_sms_underrun_osd_tmds)(uint v_ctr)
+{
+	(void)v_ctr;
+	return NULL;
+}
+#endif
 
 
 /* Luma/Blend bright: LUT RGB222->RGB332 then DVI_8BPP encode.

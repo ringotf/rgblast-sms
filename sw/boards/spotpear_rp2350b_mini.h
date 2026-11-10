@@ -79,4 +79,42 @@ pico_board_cmake_set_default(PICO_RP2350_A2_SUPPORTED, 1)
 #define PICO_RP2350_A2_SUPPORTED 1
 #endif
 
+/* Raspberry Pi Radio Module 2 (CYW43439) on this board, not the Pico W pins.
+ * DAT, data-in, and host-wake share GPIO5. PWR is WL_REG_ON (WL_ON and BT_ON). */
+pico_board_cmake_set(PICO_CYW43_SUPPORTED, 1)
+
+#ifndef CYW43_DEFAULT_PIN_WL_CLOCK
+#define CYW43_DEFAULT_PIN_WL_CLOCK 4u
+#endif
+#ifndef CYW43_DEFAULT_PIN_WL_DATA_OUT
+#define CYW43_DEFAULT_PIN_WL_DATA_OUT 5u
+#endif
+#ifndef CYW43_DEFAULT_PIN_WL_DATA_IN
+#define CYW43_DEFAULT_PIN_WL_DATA_IN 5u
+#endif
+#ifndef CYW43_DEFAULT_PIN_WL_HOST_WAKE
+#define CYW43_DEFAULT_PIN_WL_HOST_WAKE 5u
+#endif
+#ifndef CYW43_DEFAULT_PIN_WL_CS
+#define CYW43_DEFAULT_PIN_WL_CS 6u
+#endif
+#ifndef CYW43_DEFAULT_PIN_WL_REG_ON
+#define CYW43_DEFAULT_PIN_WL_REG_ON 7u
+#endif
+/* LED on the Radio Module 2, CYW43439 GPIO0. */
+#ifndef CYW43_WL_GPIO_LED_PIN
+#define CYW43_WL_GPIO_LED_PIN 0
+#endif
+
+/* Sys clock is the 252 MHz DVI bit clock. Divider 2 would clock gSPI at
+ * about 63 MHz. Divider 4 matches the ~31 MHz the driver uses at 125 MHz. */
+#ifndef CYW43_PIO_CLOCK_DIV_INT
+#define CYW43_PIO_CLOCK_DIV_INT 4
+#endif
+
+/* copy_to_ram would otherwise copy the CYW43 firmware blob into SRAM. */
+#ifndef CYW43_RESOURCE_ATTRIBUTE
+#define CYW43_RESOURCE_ATTRIBUTE __attribute__((aligned(4), section(".flashdata.cyw43")))
+#endif
+
 #endif

@@ -179,6 +179,22 @@ static void show_menu_item(uint32_t item, uint32_t scanline, uint32_t intensity,
     status_osd_show_menu(text);
 }
 
+static void menu_arm_pinned(void);
+
+void osd_menu_pin_open(void)
+{
+	char text[BOOT_LOGO_NCHARS + 1];
+	format_menu_item(MENU_IDX_SCANLINE, current_config.scanlines,
+		current_config.intensity, current_config.ntsc_pal_toggle != 0,
+		text, sizeof(text));
+	status_osd_menu_open_begin(text);
+	/* Prepare, then publish. Safe before the scanout loop starts. */
+	status_osd_menu_open_step();
+	status_osd_menu_open_step();
+	/* Visible already. Arm navigation without the Pause+B1+B2 chord. */
+	menu_arm_pinned();
+}
+
 /* First open: stash text; quiet/vblank tick runs status_osd_menu_open_step().
  * Returns true if badge rebuild is needed (caller may black-mask underrun). */
 static bool begin_menu_item(uint32_t item, uint32_t scanline, uint32_t intensity, bool ntsc)
@@ -375,6 +391,29 @@ static bool menu_osd_open_pending = false;
 /* True while a cold open rebuild is in flight (black-mask that path only). */
 static bool menu_osd_open_rebuild = false;
 
+static void menu_arm_pinned(void)
+{
+	menu_open = true;
+	menu_wait_release = false;
+	menu_baseline_scanline = (current_config.scanlines <= (uint32_t)SCANLINE_MENU_MODE_MAX)
+		? current_config.scanlines : (uint32_t)SCANLINE_OFF;
+	menu_pending_scanline = menu_baseline_scanline;
+	menu_baseline_intensity = clamp_intensity_pct(current_config.intensity);
+	menu_pending_intensity = menu_baseline_intensity;
+	menu_baseline_ntsc = current_config.ntsc_pal_toggle;
+	menu_pending_ntsc = menu_baseline_ntsc;
+	menu_baseline_flash_adc = current_config.flash_adc_step_mv;
+	menu_baseline_black_lift = current_config.black_ref_lift_mv;
+	menu_baseline_sync_pct = current_config.sync_level_pct;
+	menu_baseline_sync_delay = current_config.sync_delay;
+	menu_baseline_boot_logo = current_config.boot_logo_sec;
+	menu_item = 0u;
+	menu_osd_refresh_pending = false;
+	menu_osd_nav_refresh_pending = false;
+	menu_osd_open_pending = false;
+	menu_osd_open_rebuild = false;
+}
+
 void osd_menu_frame_tick(bool dvi_in_active)
 {
 	bool in_active = dvi_in_active;
@@ -458,6 +497,11 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 		}
 	} else if (b1_pressed && (menu_item == MENU_IDX_SHOT_6BIT
 		|| menu_item == MENU_IDX_SHOT_24BIT)) {
+#if CONSOLE_MD
+		/* SMS shot path uses IMAGE_DATA. Leave that buffer out of the MD link. */
+		printf("md: screenshot row, not on this build\n");
+		stdio_flush();
+#else
 		/* A/B1: hide menu, wait complete frames, freeze, show "Saving Screenshot..."
 		 * on OSD (menu_badge + menu_osd_active), FatFS write, always thaw.
 		 * Underrun during dump is black; badge stays composited on lines that still
@@ -580,6 +624,7 @@ void osd_menu_pad_apply(const osd_menu_pad_t *cur,
 		menu_osd_open_pending = true;
 		menu_osd_refresh_pending = false;
 		menu_osd_nav_refresh_pending = false;
+#endif
 	} else if (b1_pressed && menu_item == MENU_IDX_RESET) {
 		/* A/B1 on Reset: apply defaults, persist config.txt, stay open, refresh OSD.
 		 * On save ok, re-baseline so a later clean close will not re-save. */

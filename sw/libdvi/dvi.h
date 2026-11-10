@@ -112,8 +112,14 @@ void dvi_wait_for_valid_line(struct dvi_inst *inst);
 void dvi_scanbuf_main_8bpp(struct dvi_inst *inst);
 void dvi_scanbuf_main_16bpp(struct dvi_inst *inst);
 
-/* Direct RGB888 scanout. No menu composite. Geometry is the caller's.
- * Each pixel is R 23:16, G 15:8, B 7:0. The encoder pixel-doubles to the HDMI line. */
+/* Direct RGB888 scanout. Geometry is the caller's.
+ * Each pixel is R 23:16, G 15:8, B 7:0. The encoder pixel-doubles to the HDMI line.
+ * md_osd_prepare_line_fn, when set, may replace a picture line with an overlay
+ * buffer. vis_y 0 is the first displayed line. The buffer must stay valid until
+ * the next call. NULL leaves the captured row unchanged. */
+typedef const uint32_t *(*md_osd_prepare_fn)(const uint32_t *src, uint16_t vis_y, uint16_t width);
+extern md_osd_prepare_fn md_osd_prepare_line_fn;
+
 void dvi_scanbuf_main_24bpp_noqueue_md(struct dvi_inst *inst, uint32_t *scanbuf,
 		uint16_t capture_stride, uint16_t v_skip, uint16_t pixel_width,
 		uint16_t pixel_height, uint16_t x_offset);

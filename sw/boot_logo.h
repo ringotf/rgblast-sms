@@ -50,14 +50,18 @@ bool boot_logo_try_load_png(void *scratch, size_t scratch_bytes);
 void boot_logo_init(uint32_t seconds); /* 0 skips splash; else hold seconds (persisted) */
 /* Expire splash hold (time_us). Once per frame, from dim line 0. */
 void boot_logo_poll_deadline(void);
-/* Bitmap is final before DVI starts. Hot path reads these directly. */
+/* Bitmap is final before DVI starts. Hot path reads these directly.
+ * MD does not keep the splash bitmap; the menu uses menu_badge. */
+#ifndef CONSOLE_MD
 extern uint8_t boot_logo_ram[];
+#endif
 extern uint8_t boot_logo_w;
 extern uint8_t boot_logo_h;
 
 /* Logo row in RAM. NULL if row is past the bitmap. out_w may be NULL. */
 static __force_inline const uint8_t *boot_logo_row(uint16_t row, uint16_t *out_w)
 {
+#ifndef CONSOLE_MD
 	if (row >= boot_logo_h) {
 		return NULL;
 	}
@@ -65,6 +69,11 @@ static __force_inline const uint8_t *boot_logo_row(uint16_t row, uint16_t *out_w
 		*out_w = boot_logo_w;
 	}
 	return boot_logo_ram + (size_t)row * (size_t)boot_logo_w;
+#else
+	(void)row;
+	(void)out_w;
+	return NULL;
+#endif
 }
 void boot_logo_composite_scanline(uint8_t *dst, uint16_t vis_y, uint16_t width);
 

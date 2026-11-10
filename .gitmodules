@@ -1,0 +1,3 @@
+[submodule "sw/third_party/bluepad32"]
+	path = sw/third_party/bluepad32
+	url = https://github.com/ricardoquesada/bluepad32.git
