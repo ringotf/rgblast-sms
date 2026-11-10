@@ -23,7 +23,8 @@ set(CMAKE_CXX_STANDARD 17)
 # (note this can come from environment, CMake cache etc)
 #set(PICO_SDK_PATH "C:/Users/jotap/Documents/Circuits/pico-sdk")
 
-set(PICO_BOARD pico CACHE STRING "Board type")
+set(PICO_BOARD spotpear_rp2350b_mini CACHE STRING "Board type")
+set(PICO_BOARD_HEADER_DIRS ${CMAKE_CURRENT_LIST_DIR}/boards)
 
 # Real chip is 16 MiB (JEDEC dens 0x18). Override pico board default 2 MiB so
 # linker FLASH LENGTH and flash_range_* limits match (same as pico_gg_cart).
@@ -41,6 +42,9 @@ project(RGBLAST_SMS C CXX ASM)
 set(project_name_ntsc RGBLAST_SMS_NTSC)
 set(project_name_pal RGBLAST_SMS_PAL )
 set(project_name_pal60 RGBLAST_SMS_PAL60 )
+set(project_name_md_ntsc RGBLAST_MD_NTSC)
+set(project_name_md_pal RGBLAST_MD_PAL)
+set(project_name_md_pal60 RGBLAST_MD_PAL60)
 
 # Single source of truth for UF2 binary-info + OSD firmware version (X.Y.Z).
 set(RGBLAST_SMS_VERSION "0.1.1")
@@ -155,15 +159,24 @@ set(COMMON_LIBRARIES
 add_executable(${project_name_ntsc} ${COMMON_SOURCES})
 add_executable(${project_name_pal} ${COMMON_SOURCES})
 add_executable(${project_name_pal60} ${COMMON_SOURCES})
+add_executable(${project_name_md_ntsc} ${COMMON_SOURCES})
+add_executable(${project_name_md_pal} ${COMMON_SOURCES})
+add_executable(${project_name_md_pal60} ${COMMON_SOURCES})
 
 add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/libdvi)
 
 pico_set_program_name(${project_name_ntsc} "RGBlast SMS NTSC")
 pico_set_program_name(${project_name_pal} "RGBlast SMS PAL")
 pico_set_program_name(${project_name_pal} "RGBlast SMS PAL60")
+pico_set_program_name(${project_name_md_ntsc} "RGBlast MD NTSC")
+pico_set_program_name(${project_name_md_pal} "RGBlast MD PAL")
+pico_set_program_name(${project_name_md_pal60} "RGBlast MD PAL60")
 pico_set_program_version(${project_name_ntsc} ${RGBLAST_SMS_VERSION})
 pico_set_program_version(${project_name_pal} ${RGBLAST_SMS_VERSION})
 pico_set_program_version(${project_name_pal60} ${RGBLAST_SMS_VERSION})
+pico_set_program_version(${project_name_md_ntsc} ${RGBLAST_SMS_VERSION})
+pico_set_program_version(${project_name_md_pal} ${RGBLAST_SMS_VERSION})
+pico_set_program_version(${project_name_md_pal60} ${RGBLAST_SMS_VERSION})
 
 #pico_enable_stdio_uart(${project_name_ntsc} 0)
 #pico_enable_stdio_uart(${project_name_pal} 0)
@@ -181,6 +194,17 @@ pico_generate_pio_header(${project_name_ntsc} ${CMAKE_CURRENT_LIST_DIR}/pio_ther
 pico_generate_pio_header(${project_name_pal} ${CMAKE_CURRENT_LIST_DIR}/pio_therm_map.pio)
 pico_generate_pio_header(${project_name_pal60} ${CMAKE_CURRENT_LIST_DIR}/pio_therm_map.pio)
 
+# MD targets still compile main.c, which includes the SMS PIO headers.
+# Capture itself uses the 8-bit program and vsync_detector_md.pio (CSYNC on GPIO34).
+foreach(_t ${project_name_md_ntsc} ${project_name_md_pal} ${project_name_md_pal60})
+  target_sources(${_t} PRIVATE ${CMAKE_CURRENT_LIST_DIR}/md_capture.c)
+  pico_generate_pio_header(${_t} ${CMAKE_CURRENT_LIST_DIR}/vsync_detector.pio)
+  pico_generate_pio_header(${_t} ${CMAKE_CURRENT_LIST_DIR}/vsync_detector_md.pio)
+  pico_generate_pio_header(${_t} ${CMAKE_CURRENT_LIST_DIR}/pio_6bpp_color_read.pio)
+  pico_generate_pio_header(${_t} ${CMAKE_CURRENT_LIST_DIR}/pio_therm_map.pio)
+  pico_generate_pio_header(${_t} ${CMAKE_CURRENT_LIST_DIR}/pio_8bit_color_read.pio)
+endforeach()
+
 
 #pico_generate_pio_header(${project_name_pal} ${CMAKE_CURRENT_LIST_DIR}/flash_adc.pio)
 
@@ -188,9 +212,12 @@ pico_generate_pio_header(${project_name_pal60} ${CMAKE_CURRENT_LIST_DIR}/pio_the
 pico_set_binary_type(${project_name_ntsc} copy_to_ram)
 pico_set_binary_type(${project_name_pal} copy_to_ram)
 pico_set_binary_type(${project_name_pal60} copy_to_ram)
+pico_set_binary_type(${project_name_md_ntsc} copy_to_ram)
+pico_set_binary_type(${project_name_md_pal} copy_to_ram)
+pico_set_binary_type(${project_name_md_pal60} copy_to_ram)
 
 # Add the standard include files to the build
-foreach(_t ${project_name_ntsc} ${project_name_pal} ${project_name_pal60})
+foreach(_t ${project_name_ntsc} ${project_name_pal} ${project_name_pal60} ${project_name_md_ntsc} ${project_name_md_pal} ${project_name_md_pal60})
   target_include_directories(${_t} PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/..
@@ -224,6 +251,9 @@ endforeach()
 target_compile_definitions(${project_name_ntsc} PRIVATE VIDEO_MODE_NTSC=1)
 target_compile_definitions(${project_name_pal} PRIVATE VIDEO_MODE_PAL=1)
 target_compile_definitions(${project_name_pal60} PRIVATE VIDEO_MODE_PAL60=1)
+target_compile_definitions(${project_name_md_ntsc} PRIVATE VIDEO_MODE_NTSC=1 CONSOLE_MD=1)
+target_compile_definitions(${project_name_md_pal} PRIVATE VIDEO_MODE_PAL=1 CONSOLE_MD=1)
+target_compile_definitions(${project_name_md_pal60} PRIVATE VIDEO_MODE_PAL60=1 CONSOLE_MD=1)
 
 
 # Stacks live in SCRATCH_X/Y (not the main-RAM heap used for TMDS malloc).
@@ -246,7 +276,7 @@ target_compile_definitions(${project_name_pal60} PRIVATE VIDEO_MODE_PAL60=1)
 
 
 
-foreach(_t ${project_name_ntsc} ${project_name_pal} ${project_name_pal60})
+foreach(_t ${project_name_ntsc} ${project_name_pal} ${project_name_pal60} ${project_name_md_ntsc} ${project_name_md_pal} ${project_name_md_pal60})
   add_dependencies(${_t} pngle_xip_flash)
   target_sources(${_t} PRIVATE ${PNGLE_XIP_FLASH_OBJECTS})
   target_link_libraries(${_t} ${COMMON_LIBRARIES} )

@@ -112,6 +112,11 @@ void dvi_wait_for_valid_line(struct dvi_inst *inst);
 void dvi_scanbuf_main_8bpp(struct dvi_inst *inst);
 void dvi_scanbuf_main_16bpp(struct dvi_inst *inst);
 
+/* Direct RGB555 scanout. No menu composite. Geometry is the caller's. */
+void dvi_scanbuf_main_16bpp_noqueue_md(struct dvi_inst *inst, uint16_t *scanbuf,
+		uint16_t capture_stride, uint16_t v_skip, uint16_t pixel_width,
+		uint16_t pixel_height, uint16_t x_offset);
+
 // Same as above, but each q_colour_valid entry is a framebuffer
 void dvi_framebuf_main_8bpp(struct dvi_inst *inst);
 void dvi_framebuf_main_16bpp(struct dvi_inst *inst);

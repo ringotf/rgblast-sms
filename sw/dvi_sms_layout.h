@@ -56,4 +56,30 @@
 #define DVI_6BPP_BLUE_LSB 0
 #endif
 
+/* 15bpp RGB555 for the Mega Drive capture word: R in 14:10, G in 9:5, B in 4:0. */
+
+#ifndef DVI_15BPP_RED_MSB
+#define DVI_15BPP_RED_MSB 14
+#endif
+
+#ifndef DVI_15BPP_RED_LSB
+#define DVI_15BPP_RED_LSB 10
+#endif
+
+#ifndef DVI_15BPP_GREEN_MSB
+#define DVI_15BPP_GREEN_MSB 9
+#endif
+
+#ifndef DVI_15BPP_GREEN_LSB
+#define DVI_15BPP_GREEN_LSB 5
+#endif
+
+#ifndef DVI_15BPP_BLUE_MSB
+#define DVI_15BPP_BLUE_MSB 4
+#endif
+
+#ifndef DVI_15BPP_BLUE_LSB
+#define DVI_15BPP_BLUE_LSB 0
+#endif
+
 #endif

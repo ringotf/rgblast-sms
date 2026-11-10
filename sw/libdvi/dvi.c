@@ -244,6 +244,18 @@ static inline void __dvi_func_x(_dvi_prepare_scanline_16bpp)(struct dvi_inst *in
     queue_add_blocking_u32(&inst->q_tmds_valid, &tmdsbuf);
 }
 
+/* RGB555 capture word: R 14:10, G 9:5, B 4:0. Same encoder as 16bpp, different bit fields. */
+static inline void __dvi_func_x(_dvi_prepare_scanline_15bpp)(struct dvi_inst *inst, uint32_t *scanbuf) {
+    uint32_t *tmdsbuf = NULL;
+    queue_remove_blocking_u32(&inst->q_tmds_free, &tmdsbuf);
+    uint pixwidth = inst->timing->h_active_pixels;
+    uint words_per_channel = pixwidth / DVI_SYMBOLS_PER_WORD;
+    tmds_encode_data_channel_16bpp(scanbuf, tmdsbuf + 0 * words_per_channel, pixwidth / 2, DVI_15BPP_BLUE_MSB,  DVI_15BPP_BLUE_LSB );
+    tmds_encode_data_channel_16bpp(scanbuf, tmdsbuf + 1 * words_per_channel, pixwidth / 2, DVI_15BPP_GREEN_MSB, DVI_15BPP_GREEN_LSB);
+    tmds_encode_data_channel_16bpp(scanbuf, tmdsbuf + 2 * words_per_channel, pixwidth / 2, DVI_15BPP_RED_MSB,   DVI_15BPP_RED_LSB  );
+    queue_add_blocking_u32(&inst->q_tmds_valid, &tmdsbuf);
+}
+
 static inline void __dvi_func_x(_dvi_prepare_scanline_12bpp)(struct dvi_inst *inst, uint32_t *scanbuf) {
 	uint32_t *tmdsbuf;
 	queue_remove_blocking_u32(&inst->q_tmds_free, &tmdsbuf);
@@ -292,6 +304,65 @@ void __dvi_func(dvi_scanbuf_main_16bpp)(struct dvi_inst *inst) {
         queue_add_blocking_u32(&inst->q_colour_free, &scanbuf);
     }
     __builtin_unreachable();
+}
+
+/* Half-resolution line (640/2). The 15bpp encoder pixel-doubles this to the full HDMI line.
+ * Geometry is passed in so this file does not include main.h (SMS and MD share libdvi). */
+static uint16_t md_empty_scanline[320];
+
+void __dvi_func(dvi_scanbuf_main_16bpp_noqueue_md)(struct dvi_inst *inst, uint16_t *scanbuf,
+		uint16_t capture_stride, uint16_t v_skip, uint16_t pixel_width,
+		uint16_t pixel_height, uint16_t x_offset)
+{
+	uint16_t y = 0;
+	uint16_t *curr_framebuffer = scanbuf;
+	bool frame_tail = false;
+
+	uint16_t h_pixels = inst->timing->h_active_pixels / DVI_SYMBOLS_PER_WORD;
+	/* vertical_repeat 2: 480 HDMI lines from 240 captured lines. */
+	uint16_t v_lines = inst->timing->v_active_lines / inst->vertical_repeat;
+
+	uint16_t output_width = pixel_width;
+	uint16_t header_scanlines = (v_lines - pixel_height) / 2;
+	uint16_t pixels_border = (h_pixels - output_width) / 2;
+	uint16_t footer_lines_start = header_scanlines + pixel_height;
+
+	uint32_t y_base_offset = ((uint32_t)v_skip * capture_stride) + x_offset;
+	uint32_t scanbuf_pointer = y_base_offset;
+
+	while (1) {
+		if (y >= header_scanlines && y < footer_lines_start) {
+			uint32_t c;
+			for (c = 0; c < pixels_border; c++) {
+				md_empty_scanline[c] = 0;
+			}
+			for (c = pixels_border; c < (uint32_t)pixels_border + output_width; c++) {
+				md_empty_scanline[c] = curr_framebuffer[scanbuf_pointer];
+				scanbuf_pointer++;
+			}
+			for (c = (uint32_t)pixels_border + output_width; c < (uint32_t)h_pixels - 1u; c++) {
+				md_empty_scanline[c] = 0;
+			}
+			frame_tail = false;
+		} else if (!frame_tail) {
+			for (uint32_t c = 0; c < h_pixels; c++) {
+				md_empty_scanline[c] = 0;
+			}
+			frame_tail = true;
+		}
+
+		_dvi_prepare_scanline_15bpp(inst, (uint32_t *)&md_empty_scanline[0]);
+
+		++y;
+		if (y == v_lines) {
+			y = 0;
+			scanbuf_pointer = y_base_offset;
+			frame_tail = false;
+		} else {
+			scanbuf_pointer = y_base_offset + ((uint32_t)y * capture_stride);
+		}
+	}
+	__builtin_unreachable();
 }
 
 

@@ -30,6 +30,23 @@
 // Capture is active height only (PIO skips overscan).
 #define scanlines_in_active_area  sms_pixel_height
 
+#ifdef CONSOLE_MD
+/* Mega Drive capture from md-RP2350. SMS pixels_in_scanline above stays 320. */
+#define md_pixels_in_scanline 366
+#define md_v_lines_to_skip_pal 20
+#define md_v_lines_to_skip_ntsc 0
+#if defined(VIDEO_MODE_PAL)
+#define md_v_lines_to_skip md_v_lines_to_skip_pal
+#else
+#define md_v_lines_to_skip md_v_lines_to_skip_ntsc
+#endif
+#define md_pixel_width 320
+#define md_pixel_height 240
+#define md_pixel_x_offset_dvi 46
+#define md_scanlines_in_active_area (md_pixel_height + md_v_lines_to_skip + 20)
+#define md_image_pixels (md_pixels_in_scanline * md_scanlines_in_active_area)
+#endif
+
 extern volatile uint16_t sms_v_lines_to_skip;
 
 // Boot splash: transparent logo plane composited in DVI (not in capture FB).
@@ -53,12 +70,12 @@ extern volatile uint16_t sms_v_lines_to_skip;
 
 // ADC stereo audio capture (video refs no longer use ADC).
 // Left is wired. Right pin assignment TBD â€” leave AUDIO_RIGHT_PIN_VALID 0 until confirmed.
-#define sms_audio_pin 29 //28 //SWAPPED TO TEST NOISE
-#define AUDIO_ADC_LEFT_INPUT 3 //2 //SWAPPED TO TEST NOISE
+#define sms_audio_pin 44 //28 //SWAPPED TO TEST NOISE
+#define AUDIO_ADC_LEFT_INPUT 4 //2 //SWAPPED TO TEST NOISE
 
 // TODO: confirm right audio pin (GPIO + ADC input). GP29/ADC3 is the left input.
-#define sms_audio_right_pin 28 //29 //SWAPPED TO TEST NOISE
-#define AUDIO_ADC_RIGHT_INPUT 2 //3 //SWAPPED TO TEST NOISE
+#define sms_audio_right_pin 45 //29 //SWAPPED TO TEST NOISE
+#define AUDIO_ADC_RIGHT_INPUT 5 //3 //SWAPPED TO TEST NOISE
 #define AUDIO_RIGHT_PIN_VALID 0
 
 // HDMI HPD (GP26): 10k/20k from pin 19. High = sink present.

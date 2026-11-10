@@ -36,6 +36,9 @@
 #include "ff.h"
 #include "boot_logo.h"
 #include "osd_menu.h"
+#ifdef CONSOLE_MD
+#include "md_capture.h"
+#endif
 
 /*
 #include "pico/mutex.h"
@@ -2637,6 +2640,10 @@ static void main_loop(void)
 
 int main(void)
 {
+#ifdef CONSOLE_MD
+	md_capture_run();
+	return 0;
+#endif
 	gpio_init(LED_PIN);
 	gpio_set_dir(LED_PIN, GPIO_OUT);
 	gpio_put(LED_PIN, 1);
