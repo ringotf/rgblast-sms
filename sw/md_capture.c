@@ -80,8 +80,9 @@ static uint offset_sync;
 static uint offset_pixels;
 static uint offset_rgbmux;
 
-static uint16_t md_image[md_image_pixels];
-static uint16_t *md_image_address = md_image;
+/* R in 23:16, G in 15:8, B in 7:0. Bits 31:24 stay 0. */
+static uint32_t md_image[md_image_pixels];
+static uint32_t *md_image_address = md_image;
 
 static int dma_chan_write_capture;
 static int dma_chan_write_reset;
@@ -303,39 +304,40 @@ static void config_ref_pwms(uint32_t csync_mid_mv, uint32_t black_mv)
 	sleep_ms(20);
 }
 
-static void fill_framebuffer_with_test_pattern_15bit(void)
+/* Eight columns, same order as the 15-bit bars: white, yellow, cyan, green,
+ * magenta, red, blue, black. Level ramps 255 at the top to 0 at the bottom. */
+static void fill_framebuffer_with_test_pattern_24bit(void)
 {
-	uint16_t test_divs = md_pixels_in_scanline / 8;
-	uint16_t row_size = md_scanlines_in_active_area / 3;
-	if (row_size == 0) {
-		row_size = 1;
+	uint32_t test_divs = md_pixels_in_scanline / 8;
+	uint32_t lines = md_scanlines_in_active_area;
+	if (lines < 2) {
+		lines = 2;
+	}
+	if (test_divs == 0) {
+		test_divs = 1;
 	}
 
 	for (uint32_t y = 0; y < md_scanlines_in_active_area; y++) {
-		uint16_t row_val = 0b11111 - (uint16_t)(y / row_size);
+		uint8_t level = (uint8_t)(255u - ((y * 255u) / (lines - 1u)));
 		for (uint32_t x = 0; x < md_pixels_in_scanline; x++) {
-			uint16_t pixel = 0;
-			if (x < test_divs) {
-				pixel |= row_val;
-				pixel |= (uint16_t)(row_val << 5);
-				pixel |= (uint16_t)(row_val << 10);
-			} else if (x < test_divs * 2) {
-				pixel |= (uint16_t)(row_val << 5);
-				pixel |= (uint16_t)(row_val << 10);
-			} else if (x < test_divs * 3) {
-				pixel |= row_val;
-				pixel |= (uint16_t)(row_val << 5);
-			} else if (x < test_divs * 4) {
-				pixel |= (uint16_t)(row_val << 5);
-			} else if (x < test_divs * 5) {
-				pixel |= row_val;
-				pixel |= (uint16_t)(row_val << 10);
-			} else if (x < test_divs * 6) {
-				pixel |= (uint16_t)(row_val << 10);
-			} else if (x < test_divs * 7) {
-				pixel |= row_val;
+			uint32_t col = x / test_divs;
+			uint8_t r = 0;
+			uint8_t g = 0;
+			uint8_t b = 0;
+			if (col > 7) {
+				col = 7;
 			}
-			md_image[x + (y * md_pixels_in_scanline)] = pixel;
+			if (col == 0 || col == 1 || col == 4 || col == 5) {
+				r = level;
+			}
+			if (col == 0 || col == 1 || col == 2 || col == 3) {
+				g = level;
+			}
+			if (col == 0 || col == 2 || col == 4 || col == 6) {
+				b = level;
+			}
+			md_image[x + (y * md_pixels_in_scanline)] =
+				((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
 		}
 	}
 }
@@ -359,14 +361,14 @@ static void pio_8bit_color_read_program_init(PIO pio, uint sm, uint offset, uint
 	pio_sm_config c = pio_8bit_color_read_program_get_default_config(offset);
 
 	/* RP2350 pads boot isolated. PIO reads 0 until the input buffer is on.
-	 * Bus is GPIO23-30 (ADC_0..ADC_7). The 5-bit sample starts at GPIO26. */
+	 * GPIO23-30 are ADC0-ADC7. Shift left, autopush at 24: R, G, then B. */
 	for (uint pin = startPin; pin < startPin + 8; pin++) {
 		pio_gpio_init(pio, pin);
 		gpio_set_pulls(pin, false, false);
 	}
-	sm_config_set_in_pins(&c, startPin + 3);
-	pio_sm_set_consecutive_pindirs(pio, sm, startPin + 3, 5, false);
-	sm_config_set_in_shift(&c, false, true, 15);
+	sm_config_set_in_pins(&c, startPin);
+	pio_sm_set_consecutive_pindirs(pio, sm, startPin, 8, false);
+	sm_config_set_in_shift(&c, false, true, 24);
 
 	pio_gpio_init(pio, ADC_CLK_PIN);
 	pio_sm_set_consecutive_pindirs(pio, sm, ADC_CLK_PIN, 1, true);
@@ -459,7 +461,7 @@ static void claim_dma(void)
 static void config_dma_value(void)
 {
 	dma_channel_config c = dma_channel_get_default_config(dma_chan_write_capture);
-	channel_config_set_transfer_data_size(&c, DMA_SIZE_16);
+	channel_config_set_transfer_data_size(&c, DMA_SIZE_32);
 	channel_config_set_read_increment(&c, false);
 	channel_config_set_write_increment(&c, true);
 	channel_config_set_dreq(&c, pio_get_dreq(vidPIO, sm_pixels, false));
@@ -520,8 +522,8 @@ static void core1_main(void)
 	dvi0.vertical_repeat = DVI_VERTICAL_REPEAT_SMS;
 	dvi_register_irqs_this_core(&dvi0, DVI_DMA_IRQ);
 	dvi_start(&dvi0);
-	printf("%s: starting direct 15bpp scanout\n", __func__);
-	dvi_scanbuf_main_16bpp_noqueue_md(&dvi0, md_image,
+	printf("%s: starting direct 24bpp scanout\n", __func__);
+	dvi_scanbuf_main_24bpp_noqueue_md(&dvi0, md_image,
 		md_pixels_in_scanline, md_v_lines_to_skip, md_pixel_width,
 		md_pixel_height, md_pixel_x_offset_dvi);
 }
@@ -537,7 +539,7 @@ void md_capture_run(void)
 	sleep_ms(1500);
 	printf("---------------\n");
 	printf("RGBlast Genesis\n");
-	printf("15bpp capture, direct TMDS\n");
+	printf("24bpp capture, direct TMDS\n");
 	printf("---------------\n");
 
 	gpio_init(MD_LED_PIN);
@@ -563,7 +565,7 @@ void md_capture_run(void)
 	}
 
 	sleep_ms(10);
-	fill_framebuffer_with_test_pattern_15bit();
+	fill_framebuffer_with_test_pattern_24bit();
 
 	gpio_put(MD_LED_PIN, 0);
 	printf("%s: Configuring digital CSYNC input GPIO%u\n", __func__, SYNC_IN_PIN);

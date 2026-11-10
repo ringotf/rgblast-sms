@@ -112,8 +112,9 @@ void dvi_wait_for_valid_line(struct dvi_inst *inst);
 void dvi_scanbuf_main_8bpp(struct dvi_inst *inst);
 void dvi_scanbuf_main_16bpp(struct dvi_inst *inst);
 
-/* Direct RGB555 scanout. No menu composite. Geometry is the caller's. */
-void dvi_scanbuf_main_16bpp_noqueue_md(struct dvi_inst *inst, uint16_t *scanbuf,
+/* Direct RGB888 scanout. No menu composite. Geometry is the caller's.
+ * Each pixel is R 23:16, G 15:8, B 7:0. The encoder pixel-doubles to the HDMI line. */
+void dvi_scanbuf_main_24bpp_noqueue_md(struct dvi_inst *inst, uint32_t *scanbuf,
 		uint16_t capture_stride, uint16_t v_skip, uint16_t pixel_width,
 		uint16_t pixel_height, uint16_t x_offset);
 

@@ -207,6 +207,37 @@ static void tmds_encode_symbols(uint8_t pixel, uint32_t* negative_balance_sym, u
 	}
 }
 
+/* One doubled TMDS pair per ADC byte. GPIO23 is bit0 (ADC0) through GPIO30 bit7 (ADC7).
+ * First symbol in the low 10 bits, second in bits 19:10. */
+static uint32_t __scratch_x("tmds88_double") tmds88_double[256];
+static bool tmds88_ready;
+
+void tmds_rgb888_double_init(void)
+{
+	if (tmds88_ready) {
+		return;
+	}
+	for (uint level = 0; level < 256; level++) {
+		uint32_t neg, pos;
+		tmds_encode_symbols((uint8_t)level, &neg, &pos);
+		tmds88_double[level] = (neg & 0x3ffu) | ((pos & 0x3ffu) << 10);
+	}
+	tmds88_ready = true;
+}
+
+void __not_in_flash_func(tmds_encode_rgb888_doubled)(const uint32_t *pixbuf, uint32_t *symbuf, size_t n_pix)
+{
+	uint32_t *b = symbuf;
+	uint32_t *g = symbuf + n_pix;
+	uint32_t *r = symbuf + (n_pix * 2);
+	for (size_t i = 0; i < n_pix; i++) {
+		uint32_t p = pixbuf[i];
+		b[i] = tmds88_double[p & 0xffu];
+		g[i] = tmds88_double[(p >> 8) & 0xffu];
+		r[i] = tmds88_double[(p >> 16) & 0xffu];
+	}
+}
+
 // This takes a 16-bit (RGB 565) colour palette and makes palettes of TMDS symbols suitable
 // for performing fullres encode.
 // The TMDS palette buffer should be 6 * n_palette words long.

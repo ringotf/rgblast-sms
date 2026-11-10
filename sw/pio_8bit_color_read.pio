@@ -33,23 +33,23 @@ pixelloop1:
     irq set 2 [3] side 0b1;switch rgbmux to red
     ;nop [0]   ; clock the adc on
 
-;Red?
-    in pins 5  side 0b0 ;clear adc clk  
-    ;in null 5  side 0b0 ;clear adc clk  
+;Red. GPIO23-30 are ADC0-ADC7 in order. LSB is GPIO23.
+    in pins 8  side 0b0 ;clear adc clk
+    ;in null 8  side 0b0 ;clear adc clk
 
     irq set 2 [3] side 0b1;switch rgbmux to Green
     ;nop [0]   ; clock the adc on
 
 ;Green?
-    in pins 5  side 0b0 ;clear adc clk  
-    ;in null 5  side 0b0 ;clear adc clk  
+    in pins 8  side 0b0 ;clear adc clk
+    ;in null 8  side 0b0 ;clear adc clk
 
-    irq set 2 [3] side 0b1 ;switch rgbmux to Blue    
+    irq set 2 [3] side 0b1 ;switch rgbmux to Blue
     ;nop [0]   ; clock the adc on
 
 ;Blue?
-    in pins 5  side 0b0 ;clear adc clk
-    ;in null 5 [0] side 0b0 ;clear adc clk
+    in pins 8  side 0b0 ;clear adc clk
+    ;in null 8 [0] side 0b0 ;clear adc clk
  
     ;irq set 2 [0] ; disable rgbmux
     ;nop [7]
