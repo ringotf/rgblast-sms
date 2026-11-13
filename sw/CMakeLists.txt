@@ -5,7 +5,7 @@ else()
     set(USERHOME $ENV{HOME})
 endif()
 set(sdkVersion 2.3.1)
-set(toolchainVersion 14_2_Rel1)
+set(toolchainVersion 15_2_Rel1)
 set(picotoolVersion 2.3.1)
 set(picoVscode ${USERHOME}/.pico-sdk/cmake/pico-vscode.cmake)
 if (EXISTS ${picoVscode})
@@ -273,6 +273,9 @@ foreach(_t ${project_name_ntsc} ${project_name_pal} ${project_name_pal60})
     PICO_STDIO_USB_ENABLE_RESET_VIA_BAUD_RATE=1
     PICO_STDIO_USB_RESET_INTERFACE_SUPPORT_RESET_TO_BOOTSEL=1
     PICO_STDIO_USB_RESET_INTERFACE_SUPPORT_RESET_TO_FLASH_BOOT=1
+    PICO_DEFAULT_UART=1
+    PICO_DEFAULT_UART_TX_PIN=24
+    PICO_DEFAULT_UART_RX_PIN=25
     PICO_STDIO_USB_RESET_INTERFACE_SUPPORT_MS_OS_20_DESCRIPTOR=1
     # SDK 2.3.1+: required when using custom descriptors + MS OS 2.0.
     PICO_USB_RESET_MS_OS_20_DESCRIPTOR_ITF=2

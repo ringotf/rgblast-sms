@@ -164,12 +164,12 @@ bool frameReady;
 // sync reading
 // const uint SYNC_OUT_PIN = 22; // this will have to be disabled with FTDI, not enough pins
 // Digital CSYNC: comparator output (threshold from CSYNC_THRESH_PWM_PIN R/C).
-const uint SYNC_IN_PIN = 12; //25;
+const uint SYNC_IN_PIN = 16; //25;
 // Analog CSYNC into the comparator (no longer ADC-sampled for calib).
 //const uint CSYNC_ANALOG_PIN = 27; // was ADC1; free for other use once unrouted
 // R/C-filtered PWM -' comparator threshold for CSYNC slicing.
 // GPIO10 = PWM slice 5A (shares slice with FLASH_THRESH_PWM_PIN_1 / GPIO11 = 5B).
-const uint CSYNC_THRESH_PWM_PIN = 10; //23; //7;
+const uint CSYNC_THRESH_PWM_PIN = 1; //23; //7;
 // GP18 is 74HC165 Q7 (INPUT_SR_MISO). Vsync PIO set-pins debug stays unused.
 
 // pixel reading
@@ -226,17 +226,17 @@ const uint SWITCH_B_PIN = 4; //11;
 //   TR, TL, D3, D2, D1, D0, TH, Pause.
 // SMS port: D0 up, D1 down, D2 left, D3 right, TL button1, TR button2.
 // Pressed = low.
-const uint PAD_PL_PIN = 24; // /PL load, active low; idle high
-const uint PAD_CP_PIN = 25; // CP clock; idle low, rising edge shifts
-const uint PAD_QH_PIN = 18; // Q7 serial out via 220R; no pulls
+const uint PAD_PL_PIN = 0; // /PL load, active low; idle high
+const uint PAD_CP_PIN = 10; // CP clock; idle low, rising edge shifts
+const uint PAD_QH_PIN = 27; // Q7 serial out via 220R; no pulls
 
 #define VDP_NTSC_MODE 1
 #define VDP_PAL_MODE 0
 
 
 //libdvi output
-#define dvi_d2_pins_base 13 //26 //22
-#define dvi_d1_pins_base 15 //22 //20
+#define dvi_d2_pins_base 12 //26 //22
+#define dvi_d1_pins_base 14 //22 //20
 #define dvi_d0_pins_base 20 //15 //13
 #define dvi_clk_pins_base 8 //20 //15
 
@@ -2665,7 +2665,7 @@ int main(void)
 	//stdio_init_all();
 	// Own TinyUSB stack (CDC + Reset). tusb already inited above.
 	stdio_usb_init();
-	/* DEBUG_TX/RX on GP0/GP1 - serial via probe without target USB. */
+	/* DEBUG_TX/RX on GP24/GP25 - serial via probe without target USB. */
 	stdio_uart_init();
 	if (!usb_msc_host_present(1000)) {
 		usb_msc_boot_prepare(false);

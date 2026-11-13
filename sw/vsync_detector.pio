@@ -18,7 +18,7 @@
 ;   Y   = scanlines_in_active_area - 1  (active height only, %5==0)
 ; Skiplines wait H edges without irq 0. FB starts at first visible line.
 ;
-.define csync_gpio 12
+.define csync_gpio 16
 
 .program vsync_detector
 .wrap_target
